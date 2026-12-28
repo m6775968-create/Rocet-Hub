@@ -1,11 +1,13 @@
--- 🔵 ROCER HUB v2.7 | FTAP
--- v19: ФИКС ЛИМИТА: как только спавн не прошёл (CanSpawnToy=false или сервер не выдал вещь),
---      скрипт ПОЛНОСТЬЮ отключает спавн (limitReached) и до конца сессии берёт недостающие
---      вещи С КАРТЫ: проход по папкам игрушек игроков + глубокий скан всего Workspace,
---      с ретраями SetNetworkOwner + телепорта (3 попытки), метка RocerSpiderPart, корректное удаление.
--- v20: ТРИПОД v12: кубик спереди, дугообразный купол с крыльями, ноги без пробелов,
---      81 лестница + паллеты по плану, адаптивные бедро/голень, эллипсоидная поверхность.
--- Шахед: дельта-крылья, кили, винт. Паук 4×2. Take Me (Ride) -> WASD / джойстик.
+-- 🔵 ROCER HUB v3.9 | FTAP | FAST SPAWN
+-- v25: ДОМ: клейм → спавн без лимита только внутри дома.
+-- v26: РЕПЛИКАЦИЯ: ownership на каждую деталь, двигается каждая деталь, CanCollide=true.
+-- v29: ФИКС лимита 200 регистров (GUI в do-block).
+-- v32: ПРОСТОЙ ДОМ: телепорт рядом, камера НЕ трогается, сам жмёшь "+".
+-- v33: БЫСТРЫЙ СПАВН: пул из 6 параллельных воркеров спавнит вещи заранее;
+--      убрано ожидание CanSpawnToy (в доме лимита нет); модель помечается сразу,
+--      root ждётся до 1.2с → НЕТ ложных "спавн не прошёл"; ошибка удалена;
+--      лишние вещи пула удаляются после сборки.
+-- Шагоход v3 / Трипод v12 / Шахед / Паук 4×2. Take Me (Ride) -> WASD / джойстик.
 -- F5 спавн • F6 вещи • F7 follow • F8 взять • F9 слезть • F10 удалить • F11 anti-grab
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -13,7 +15,6 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local HttpService = game:GetService("HttpService")
 local player = Players.LocalPlayer
 local camera = Workspace.CurrentCamera
 local PlayerGui = player:WaitForChild("PlayerGui")
@@ -21,24 +22,27 @@ for _, n in ipairs({"RocerHub", "SpiderGUI", "RocerNotifs"}) do
 if PlayerGui:FindFirstChild(n) then PlayerGui[n]:Destroy() end
 end
 if Workspace:FindFirstChild("LadderSpider") then Workspace.LadderSpider:Destroy() end
-local T = {
+-- ═══════════ GUI (в своём do-block: фикс лимита 200 регистров) ═══════════
+local T,corner,stroke,lbl,Main,mainScale,Hub,register,Notify,closeDropdown,activeDropdown
+do
+T = {
 bg = Color3.fromRGB(18,18,18), side = Color3.fromRGB(12,12,12), card = Color3.fromRGB(26,26,26),
 el = Color3.fromRGB(34,34,34), border = Color3.fromRGB(42,42,42), accent = Color3.fromRGB(66,135,245),
 gold = Color3.fromRGB(245,200,80), text = Color3.fromRGB(240,240,240), gray = Color3.fromRGB(150,150,150),
 good = Color3.fromRGB(90,220,130), bad = Color3.fromRGB(240,90,90), ember = Color3.fromRGB(255,110,40),
 notifBg = Color3.fromRGB(12,18,34), notifBar = Color3.fromRGB(30,40,70),
 }
-local function corner(o,r) local c=Instance.new("UICorner",o) c.CornerRadius=UDim.new(0,r) return c end
-local function stroke(o,col) local s=Instance.new("UIStroke",o) s.Color=col s.Thickness=1 return s end
-local function lbl(parent,text,size,color,bold,x,y)
+corner=function(o,r) local c=Instance.new("UICorner",o) c.CornerRadius=UDim.new(0,r) return c end
+stroke=function(o,col) local s=Instance.new("UIStroke",o) s.Color=col s.Thickness=1 return s end
+lbl=function(parent,text,size,color,bold,x,y)
 local l=Instance.new("TextLabel",parent) l.BackgroundTransparency=1 l.Text=text l.TextSize=size l.TextColor3=color
 l.Font=bold and Enum.Font.GothamBold or Enum.Font.Gotham l.Position=x l.Size=y l.TextXAlignment="Left" l.TextTruncate="AtEnd"
 return l
 end
 local gui=Instance.new("ScreenGui") gui.Name="RocerHub" gui.ResetOnSpawn=false gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling gui.DisplayOrder=50 gui.Parent=PlayerGui
-local Main=Instance.new("Frame",gui) Main.AnchorPoint=Vector2.new(0.5,0.5) Main.Position=UDim2.new(0.5,0,0.5,0) Main.Size=UDim2.new(0,680,0,440) Main.BackgroundColor3=T.bg Main.BorderSizePixel=0 corner(Main,10) stroke(Main,T.border)
+Main=Instance.new("Frame",gui) Main.AnchorPoint=Vector2.new(0.5,0.5) Main.Position=UDim2.new(0.5,0,0.5,0) Main.Size=UDim2.new(0,680,0,440) Main.BackgroundColor3=T.bg Main.BorderSizePixel=0 corner(Main,10) stroke(Main,T.border)
 local vp=camera.ViewportSize
-local mainScale=math.min(1,(vp.X-16)/700,(vp.Y-16)/460)
+mainScale=math.min(1,(vp.X-16)/700,(vp.Y-16)/460)
 if mainScale<1 then local s=Instance.new("UIScale",Main) s.Scale=mainScale end
 local Sidebar=Instance.new("Frame",Main) Sidebar.Size=UDim2.new(0,56,1,-26) Sidebar.BackgroundColor3=T.side Sidebar.BorderSizePixel=0 corner(Sidebar,10)
 local tabList=Instance.new("Frame",Sidebar) tabList.Position=UDim2.new(0,0,0,10) tabList.Size=UDim2.new(1,0,1,-14) tabList.BackgroundTransparency=1
@@ -51,7 +55,7 @@ local SearchTxt=Instance.new("TextBox",SearchBox) SearchTxt.Position=UDim2.new(0
 local dragIcon=lbl(Header,"::",22,T.gray,true,UDim2.new(1,-36,0,18),UDim2.new(0,28,0,28)) dragIcon.TextXAlignment="Center"
 local Content=Instance.new("ScrollingFrame",Main) Content.Position=UDim2.new(0,56,0,64) Content.Size=UDim2.new(1,-56,1,-90) Content.BackgroundTransparency=1 Content.BorderSizePixel=0 Content.ScrollBarThickness=4 Content.ScrollBarImageColor3=T.accent Content.CanvasSize=UDim2.new(0,0,0,0)
 local Footer=Instance.new("Frame",Main) Footer.Position=UDim2.new(0,0,1,-26) Footer.Size=UDim2.new(1,0,0,26) Footer.BackgroundColor3=T.side Footer.BorderSizePixel=0
-local footTxt=Instance.new("TextLabel",Footer) footTxt.BackgroundTransparency=1 footTxt.Size=UDim2.new(1,0,1,0) footTxt.Text="Rocer Hub v2.7 | FTAP" footTxt.TextColor3=T.gray footTxt.Font=Enum.Font.GothamBold footTxt.TextSize=12
+local footTxt=Instance.new("TextLabel",Footer) footTxt.BackgroundTransparency=1 footTxt.Size=UDim2.new(1,0,1,0) footTxt.Text="Rocer Hub v3.9 | FTAP" footTxt.TextColor3=T.gray footTxt.Font=Enum.Font.GothamBold footTxt.TextSize=12
 local dragging,dragStart,mainStart=false,nil,nil
 Header.InputBegan:Connect(function(i)
 if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
@@ -69,9 +73,9 @@ end)
 UserInputService.InputEnded:Connect(function(i)
 if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then dragging=false end
 end)
-local Hub={tabs={},current=nil}
-local activeDropdown=nil
-local function closeDropdown() if activeDropdown then activeDropdown:Destroy() activeDropdown=nil end end
+Hub={tabs={},current=nil}
+activeDropdown=nil
+closeDropdown=function() if activeDropdown then activeDropdown:Destroy() activeDropdown=nil end end
 local function refreshPage(tab)
 for ci,col in ipairs(tab.cols) do
 local h=8
@@ -96,12 +100,47 @@ end
 refreshPage(tab)
 end
 SearchTxt:GetPropertyChangedSignal("Text"):Connect(function() closeDropdown() if Hub.current then applyFilter(Hub.current) end end)
+local ICONS={
+["Home"]={id="",file="RocerHub/icons/home.png"},
+["Player"]={id="",file="RocerHub/icons/player.png"},
+["Fun"]={id="",file="RocerHub/icons/fun.png"},
+["Visual (only you)"]={id="",file="RocerHub/icons/visual.png"},
+["Info"]={id="",file="RocerHub/icons/info.png"},
+}
+local function getIcon(key,fallback)
+local d=ICONS[key]
+if d.id~="" then
+return "rbxthumb://type=Asset&id="..d.id.."&w=150&h=150"
+end
+local ok,res=pcall(function()
+if isfile and getcustomasset and isfile(d.file) then return getcustomasset(d.file) end
+end)
+if ok and res then return res end
+return fallback
+end
 function Hub.NewTab(name,icon)
 local tab={name=name,sections={},cols={},colH={8,8}}
 local btn=Instance.new("TextButton",tabList) btn.Size=UDim2.new(0,44,0,44) btn.BackgroundColor3=Color3.fromRGB(0,0,0) btn.BackgroundTransparency=1 btn.Text="" corner(btn,8)
-local ic=lbl(btn,icon or "*",20,T.accent,false,UDim2.new(0,0,0,0),UDim2.new(1,0,1,0)) ic.TextXAlignment="Center" ic.TextYAlignment="Center"
+local iconURL=getIcon(name,nil)
+local ic
+if iconURL then
+ic=Instance.new("ImageLabel",btn) ic.BackgroundTransparency=1 ic.Image=iconURL ic.Size=UDim2.new(0,26,0,26) ic.Position=UDim2.new(0.5,-13,0.5,-13) ic.ScaleType=Enum.ScaleType.Fit
+else
+ic=lbl(btn,icon or "*",20,T.accent,false,UDim2.new(0,0,0,0),UDim2.new(1,0,1,0)) ic.TextXAlignment="Center" ic.TextYAlignment="Center"
+end
 local bar=Instance.new("Frame",btn) bar.Size=UDim2.new(0,3,0,22) bar.Position=UDim2.new(0,0,0.5,-11) bar.BackgroundColor3=T.accent bar.BorderSizePixel=0 bar.Visible=false corner(bar,2)
 tab.btn,tab.bar,tab.ic=btn,bar,ic
+if ic:IsA("ImageLabel") then
+local oldIcon=icon
+task.delay(3,function()
+if ic.Parent and not ic.IsLoaded then
+ic:Destroy()
+local fb=({["Home"]="⌂",["Player"]="P",["Fun"]="★",["Visual (only you)"]="👁"})[name] or "*"
+ic=lbl(btn,fb,20,T.accent,false,UDim2.new(0,0,0,0),UDim2.new(1,0,1,0)) ic.TextXAlignment="Center" ic.TextYAlignment="Center"
+tab.ic=ic
+end
+end)
+end
 local page=Instance.new("Frame",Content) page.Size=UDim2.new(1,0,1,0) page.BackgroundTransparency=1 page.Visible=false tab.page=page
 for ci=1,2 do
 local col=Instance.new("Frame",page) col.Name="Col"..ci col.Position=UDim2.new((ci-1)*0.5,ci==1 and 4 or 2,0,0) col.Size=UDim2.new(0.5,-6,1,0) col.BackgroundTransparency=1 tab.cols[ci]=col
@@ -117,9 +156,10 @@ for _,t in ipairs(Hub.tabs) do
 t.page.Visible=(t==tab) t.bar.Visible=(t==tab)
 t.btn.BackgroundColor3=(t==tab) and Color3.fromRGB(30,30,30) or Color3.fromRGB(0,0,0)
 t.btn.BackgroundTransparency=(t==tab) and 0 or 1
-t.ic.TextTransparency=(t==tab) and 0 or 0.45
+if t.ic:IsA("ImageLabel") then t.ic.ImageTransparency=(t==tab) and 0 or 0.45
+else t.ic.TextTransparency=(t==tab) and 0 or 0.45 end
 end
-TitleLbl.Text=tab.name footTxt.Text="Rocer Hub v2.7 | "..tab.name
+TitleLbl.Text=tab.name footTxt.Text="Rocer Hub v3.9 | "..tab.name
 applyFilter(tab)
 end
 function Hub.NewSection(tab,title,icon,forceCol)
@@ -148,7 +188,7 @@ end)
 table.insert(tab.sections,sec)
 return sec
 end
-local function register(sec,frame,h,name)
+register=function(sec,frame,h,name)
 local rec={frame=frame,h=h,name=name:lower(),tabHidden=false}
 table.insert(sec.elements,rec) sec:Relayout() return rec
 end
@@ -216,14 +256,6 @@ Refresh=function(newOpts) options=newOpts current=math.clamp(current,1,math.max(
 }
 end
 function Hub.setStatus(t) Subtitle.Text=t end
-UserInputService.InputBegan:Connect(function(i)
-if not activeDropdown then return end
-if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
-local p,s=activeDropdown.AbsolutePosition,activeDropdown.AbsoluteSize
-if i.Position.X<p.X or i.Position.X>p.X+s.X or i.Position.Y<p.Y or i.Position.Y>p.Y+s.Y then closeDropdown() end
-end
-end)
--- ═══════════ УВЕДОМЛЕНИЯ ═══════════
 local NotifGui=Instance.new("ScreenGui") NotifGui.Name="RocerNotifs" NotifGui.ResetOnSpawn=false NotifGui.DisplayOrder=60 NotifGui.Parent=PlayerGui
 local notifHolder=Instance.new("Frame",NotifGui) notifHolder.BackgroundTransparency=1 notifHolder.Size=UDim2.new(1,0,1,0)
 local notifs={}
@@ -232,7 +264,7 @@ for i,n in ipairs(notifs) do
 TweenService:Create(n.frame,TweenInfo.new(0.25,Enum.EasingStyle.Quad),{Position=UDim2.new(1,-336,0,70+(i-1)*112)}):Play()
 end
 end
-local function Notify(title,text,dur)
+Notify=function(title,text,dur)
 dur=dur or 4
 local f=Instance.new("Frame",notifHolder)
 f.Position=UDim2.new(1,40,0,70)
@@ -261,7 +293,15 @@ restackNotifs()
 end)
 return f
 end
--- ═══════════ ПАУК / ШАХЕД / ТРИПОД ═══════════
+end
+UserInputService.InputBegan:Connect(function(i)
+if not activeDropdown then return end
+if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+local p,s=activeDropdown.AbsolutePosition,activeDropdown.AbsoluteSize
+if i.Position.X<p.X or i.Position.X>p.X+s.X or i.Position.Y<p.Y or i.Position.Y>p.Y+s.Y then closeDropdown() end
+end
+end)
+-- ═══════════ ПАУК / ШАХЕД / ТРИПОД / ШАГОХОД ═══════════
 local TWO_PI,BODY_W,WALK_SPEED
 local modelKind,FLY_SPEED,flightHeight="spider",30,14
 local spider,body,rpSpider,groundUnder,bodyPos,bodyYcur,yaw
@@ -273,6 +313,7 @@ local rayGround,getMoveWorld,updateFrame,spawnItems,setFrozen
 local deleteSpider,requestDelete,liftMe,dismount,safeSpawn
 local followTog,spiderTog,antiTog
 local destroyToyServer,serverSetOwner
+local currentHouse,claimHouseFlow,setClaimWait
 do
 TWO_PI=math.pi*2
 local UPPER_LEN,FOOT_LEN=16,14
@@ -280,9 +321,7 @@ local LEG_ANGLES={45,135,225,315}
 local HIP_R,HIP_Y=5.2,0.3
 WALK_SPEED=16
 BODY_W=11.2
--- ТРИПОД v12: геометрия/гейт
 local TR_LEG_ANGLES={0,120,240}
-local TR_TILT=30
 local TR_SWING=TWO_PI*0.30
 local TR_FOOT_R,TR_DROP,trRideY=6,7,3
 local eyeGlows={}
@@ -366,7 +405,7 @@ end
 local LADDER_NAMES={"ladder","stepladder"}
 local PALLET_NAMES={"pallet","wooden pallet","palletwood","woodpallet"}
 local BALL_NAMES={"ball","beachball","soccerball"}
-local GRASS_NAMES={"grass box","grassbox","grass"}
+local GRASS_NAMES={"grassbox","grass box"}
 local GLOW_NAMES={"lamp","lantern","torch","light","glow","neon","candle","campfire"}
 local toyCache={}
 local function toySizeOK(d)
@@ -446,7 +485,6 @@ local DestroyToyRE=MenuToys and MenuToys:FindFirstChild("DestroyToy")
 local SetOwnerRE=GrabEvents and GrabEvents:FindFirstChild("SetNetworkOwner")
 local toysFolder=Workspace:FindFirstChild(player.Name.."SpawnedInToys")
 local repOK=(SpawnToyRF and SetOwnerRE and DestroyToyRE and toysFolder) and true or false
-local limitReached=false
 function destroyToyServer(m)
 if m and m.Parent and DestroyToyRE then pcall(function() DestroyToyRE:FireServer(m) end) end
 end
@@ -454,9 +492,12 @@ function serverSetOwner(root)
 if root and SetOwnerRE then pcall(function() SetOwnerRE:FireServer(root,root.CFrame) end) end
 end
 local repToys,repBinds={},{}
-local scavList={}
 local repActive=false
+local solidDone=false
 local ownerTimer=0
+local ownIdx=0
+-- v33: пул параллельных спавнов (forward-объявление)
+local spawnPool,poolStop,poolPending={},false,0
 if repOK then
 for _,c in ipairs(toysFolder:GetChildren()) do
 if c:FindFirstChild("RocerSpiderPart") then destroyToyServer(c) end
@@ -467,7 +508,6 @@ if not rpSpider then return end
 local f={spider}
 if player.Character then table.insert(f,player.Character) end
 if toysFolder then table.insert(f,toysFolder) end
-for _,m in ipairs(scavList) do if m.Parent then table.insert(f,m) end end
 rpSpider.FilterDescendantsInstances=f
 end
 function rayGround(x,z,fromY)
@@ -476,8 +516,9 @@ local hit=Workspace:Raycast(Vector3.new(x,fromY,z),Vector3.new(0,-300,0),rpSpide
 return hit and hit.Position.Y or nil
 end
 local function destroyRepToys()
+poolStop=true spawnPool={}
 for _,m in ipairs(repToys) do destroyToyServer(m) end
-repToys,repBinds={},{} scavList={} repActive=false eyeGlows={}
+repToys,repBinds={},{} repActive=false solidDone=false eyeGlows={}
 end
 local function ownedToyNames()
 local names={}
@@ -506,106 +547,439 @@ local function toyRoot(model)
 if model:IsA("BasePart") then return model end
 return model.PrimaryPart or model:FindFirstChild("SoundPart") or model:FindFirstChild("Main") or model:FindFirstChild("Body") or model:FindFirstChildWhichIsA("BasePart",true)
 end
+-- ═══════════ ПРОСТОЙ ДОМ — телепорт рядом, камера НЕ трогается, ждём "+" ═══════════
+currentHouse=nil
+local houseBoxCF,houseBoxSize=nil,nil
+local claimWaitSec=60
+setClaimWait=function(v) claimWaitSec=math.clamp(v,10,180) end
+local HOUSE_WORDS={"house","home","plot","cabin","building","happy"}
+local function nameIsHouse(nl)
+for _,w in ipairs(HOUSE_WORDS) do if nl:find(w,1,true) then return true end end
+return false
+end
+local function isMine(ow)
+return ow==player or ow==player.Name or ow==player.UserId or ow==player.DisplayName
+end
+local function guiNormalWorld(g,part)
+local ok,n=pcall(function() return Vector3.FromNormalId(g.Face) end)
+if not ok then return part.CFrame.LookVector end
+return part.CFrame:VectorToWorldSpace(n)
+end
+local function topModel(inst)
+local cur,top=inst,nil
+while cur and cur~=Workspace do
+if cur:IsA("Model") then top=cur end
+cur=cur.Parent
+end
+return top
+end
+local function houseSizeOK(h)
+local ok,cf,size=pcall(function() return h:GetBoundingBox() end)
+return ok and size.Magnitude>20 and size.Magnitude<400
+end
+local function houseGuis(h)
+local out={}
+pcall(function()
+for _,d in ipairs(h:GetDescendants()) do
+if d:IsA("SurfaceGui") or d:IsA("BillboardGui") then table.insert(out,d) end
+end
+end)
+return out
+end
+local function findHouses()
+local list,seen={},{}
+local function add(h,board,gui)
+if h and not seen[h] and houseSizeOK(h) then
+seen[h]=true
+table.insert(list,{house=h,board=board,gui=gui})
+end
+end
+pcall(function()
+local desc=Workspace:GetDescendants()
+for _,d in ipairs(desc) do
+if d:IsA("Model") and nameIsHouse(d.Name:lower()) then add(d) end
+end
+for _,d in ipairs(desc) do
+if d:IsA("SurfaceGui") or d:IsA("BillboardGui") then
+local board=d.Adornee or d.Parent
+if board and board:IsA("BasePart") then
+local hasBtn=false
+for _,g in ipairs(d:GetDescendants()) do
+if g:IsA("GuiButton") then hasBtn=true break end
+end
+if hasBtn then add(topModel(board),board,d) end
+end
+end
+end
+end)
+return list
+end
+local function houseOwnerName(h)
+local ok,res=pcall(function()
+for k,v in pairs(h:GetAttributes()) do
+local kl=tostring(k):lower()
+if kl:find("owner",1,true) or kl:find("claim",1,true) then
+if v~=nil and v~="" and v~=0 then return v end
+end
+end
+for _,d in ipairs(h:GetDescendants()) do
+if d:IsA("ObjectValue") and d.Name:lower():find("owner",1,true) and d.Value then return d.Value end
+if d:IsA("StringValue") and d.Name:lower():find("owner",1,true) and d.Value~="" then return d.Value end
+if d:IsA("IntValue") and d.Name:lower():find("owner",1,true) and d.Value>0 then return d.Value end
+end
+return nil
+end)
+return ok and res or nil
+end
+local function plusCandidates(h)
+local out={}
+pcall(function()
+for _,gui in ipairs(houseGuis(h)) do
+for _,g in ipairs(gui:GetDescendants()) do
+local t=""
+if g:IsA("GuiButton") or g:IsA("TextLabel") then t=(g.Text or ""):gsub("%s","") end
+local isPlus=(t=="+" or t=="＋")
+if not isPlus and g:IsA("GuiButton") then
+local ok,c=pcall(function() return g.BackgroundColor3 end)
+local okT,tr=pcall(function() return g.BackgroundTransparency end)
+if ok and okT and tr<0.5 and c.G>0.35 and c.G>c.R*1.25 and c.G>c.B*1.25 then isPlus=true end
+end
+if isPlus then table.insert(out,g) end
+end
+end
+end)
+return out
+end
+local function visibleCount(list)
+local n=0
+for _,g in ipairs(list or {}) do if g.Parent and g.Visible then n+=1 end end
+return n
+end
+local function otherOwnerVisible(e)
+local ok,res=pcall(function()
+for _,gui in ipairs(houseGuis(e.house)) do
+for _,x in ipairs(gui:GetDescendants()) do
+if x:IsA("TextLabel") or x:IsA("TextButton") then
+local t=x.Text or ""
+for _,plr in ipairs(Players:GetPlayers()) do
+if plr~=player and t~="" and (t==plr.Name or t==plr.DisplayName) then return true end
+end
+elseif x:IsA("ImageLabel") or x:IsA("ImageButton") then
+local img=x.Image or ""
+for _,plr in ipairs(Players:GetPlayers()) do
+if plr~=player and img:find(tostring(plr.UserId),1,true) then return true end
+end
+end
+end
+end
+return false
+end)
+return ok and res or false
+end
+local function ownedSignal(e,basePlus)
+local h=e.house
+local ow=houseOwnerName(h)
+if ow then return isMine(ow) end
+local ok,res=pcall(function()
+for _,d in ipairs(h:GetDescendants()) do
+if d:IsA("StringValue") and (d.Value==player.Name or d.Value==player.DisplayName) then return true end
+if d:IsA("IntValue") and d.Value==player.UserId then return true end
+if d:IsA("ObjectValue") and d.Value==player then return true end
+end
+for _,gui in ipairs(houseGuis(h)) do
+for _,x in ipairs(gui:GetDescendants()) do
+if x:IsA("TextLabel") or x:IsA("TextButton") then
+local t=x.Text or ""
+if t~="" and t~="+" and (t==player.Name or t==player.DisplayName or t:find(player.Name,1,true)) then return true end
+elseif x:IsA("ImageLabel") or x:IsA("ImageButton") then
+local img=x.Image or ""
+if img:find(tostring(player.UserId),1,true) then return true end
+end
+end
+end
+if basePlus and basePlus>0 and visibleCount(e.pluses)<basePlus then return true end
+return false
+end)
+return ok and res or false
+end
+local function teleportNearHouse(e)
+local hrp=getPlayerHRP()
+if not hrp then return false end
+local ok,cf,size=pcall(function() return e.house:GetBoundingBox() end)
+if not ok then return false end
+local n
+if e.board and e.gui then
+n=guiNormalWorld(e.gui,e.board)
+n=Vector3.new(n.X,0,n.Z)
+end
+if not n or n.Magnitude<0.1 then n=Vector3.new(cf.LookVector.X,0,cf.LookVector.Z) end
+if n.Magnitude<0.1 then n=Vector3.new(0,0,1) end
+n=n.Unit
+local anchor=e.board and e.board.Position or cf.Position
+local dist=math.clamp(size.Magnitude*0.25,8,16)
+local px,pz=anchor.X+n.X*dist,anchor.Z+n.Z*dist
+local rp=RaycastParams.new() rp.FilterType=Enum.RaycastFilterType.Exclude
+rp.FilterDescendantsInstances={player.Character}
+local g=Workspace:Raycast(Vector3.new(px,anchor.Y+15,pz),Vector3.new(0,-100,0),rp)
+local fy=g and g.Position.Y or (cf.Position.Y-size.Y/2)
+hrp.CFrame=CFrame.new(Vector3.new(px,fy+3,pz))
+hrp.AssemblyLinearVelocity=Vector3.new(0,0,0)
+hrp.AssemblyAngularVelocity=Vector3.new(0,0,0)
+return true
+end
+local function entryInside(e)
+local ok,res=pcall(function()
+local cf,size=e.house:GetBoundingBox()
+houseBoxCF,houseBoxSize=cf,size
+local rp=RaycastParams.new() rp.FilterType=Enum.RaycastFilterType.Exclude
+rp.FilterDescendantsInstances={player.Character}
+local hit=Workspace:Raycast(cf.Position+Vector3.new(0,10,0),Vector3.new(0,-80,0),rp)
+local y=hit and hit.Position.Y or (cf.Position.Y-size.Y/2)
+return Vector3.new(cf.Position.X,y+3,cf.Position.Z)
+end)
+return ok and res or nil
+end
+local function clampToHouse(pos)
+if not houseBoxCF or not houseBoxSize then return pos end
+local ok,res=pcall(function()
+local half=houseBoxSize*0.5-Vector3.new(2,0,2)
+local lp=houseBoxCF:PointToObjectSpace(pos)
+lp=Vector3.new(math.clamp(lp.X,-half.X,half.X),math.clamp(lp.Y,-half.Y+3,half.Y),math.clamp(lp.Z,-half.Z,half.Z))
+return houseBoxCF:PointToWorldSpace(lp)
+end)
+return ok and res or pos
+end
+local function testSpawn(pos)
+if not repOK then return false end
+local name=pickToy("pallet",{"PalletLightBrown","Pallet"}) or pickToy("ladder",{"LadderLightwood","Ladder"})
+if not name then return false end
+local before={}
+for _,c in ipairs(toysFolder:GetChildren()) do before[c]=true end
+local got
+local conn=toysFolder.ChildAdded:Connect(function(c) if not before[c] then got=c end end)
+pcall(function() SpawnToyRF:InvokeServer(name,CFrame.new(pos),Vector3.new(0,0,0)) end)
+local t0=os.clock()
+while not got and os.clock()-t0<1.2 do task.wait(0.03) end
+conn:Disconnect()
+if got then destroyToyServer(got) return true end
+return false
+end
+claimHouseFlow=function()
+setStatus("🏠 Ищу дома...")
+houseBoxCF,houseBoxSize=nil,nil
+local houses=findHouses()
+setStatus("🏠 Найдено домов: "..#houses)
+if #houses==0 then
+Notify("Rocer Hub","❌ Дома не найдены. Встань в свой дом и жми 'Build Here (manual)'",6)
+return false
+end
+for _,e in ipairs(houses) do
+if spiderTog and not spiderTog.Get() then return false end
+local ow=houseOwnerName(e.house)
+if (not ow or isMine(ow)) and not otherOwnerVisible(e) then
+e.pluses=plusCandidates(e.house)
+local basePlus=visibleCount(e.pluses)
+if teleportNearHouse(e) then
+setStatus("🏠 Подойди к доске и нажми '+'. Жду "..claimWaitSec.."с...")
+Notify("Rocer Hub","🏠 Ты у дома. Подойди и нажми '+' — стройка начнётся сама",5)
+local t0=os.clock()
+local confirmed=false
+while os.clock()-t0<claimWaitSec do
+task.wait(1)
+if spiderTog and not spiderTog.Get() then return false end
+local ow2=houseOwnerName(e.house)
+if ow2 and not isMine(ow2) then break end
+if ownedSignal(e,basePlus) then
+local inside=entryInside(e)
+local hrp=getPlayerHRP()
+if inside and hrp then
+hrp.CFrame=CFrame.new(inside)
+hrp.AssemblyLinearVelocity=Vector3.new(0,0,0)
+end
+task.wait(0.3)
+confirmed=true
+break
+end
+local left=math.ceil(claimWaitSec-(os.clock()-t0))
+if left%10==0 then setStatus("🏠 Нажми '+' на доске... осталось "..left.."с") end
+end
+if not confirmed then
+local hrp=getPlayerHRP()
+local ok,cf,size=pcall(function() return e.house:GetBoundingBox() end)
+if hrp and ok then
+local lp=cf:PointToObjectSpace(hrp.Position)
+local half=size*0.5
+if math.abs(lp.X)<half.X and math.abs(lp.Z)<half.Z and math.abs(lp.Y)<half.Y+5 then
+if testSpawn(hrp.Position+Vector3.new(0,2,0)) then
+entryInside(e)
+confirmed=true
+end
+end
+end
+end
+if confirmed then
+currentHouse=e.house
+setStatus("✅ Дом твой! Строю модель внутри...")
+Notify("Rocer Hub","🏠 Готово! Спавн без лимита включён",4)
+return true
+end
+setStatus("⏭️ Дом не захвачен — пробую следующий...")
+end
+end
+end
+setStatus("❌ Не удалось захватить дом. Встань в свой дом и жми 'Build Here (manual)'")
+Notify("Rocer Hub","❌ Нет свободного дома / встань в свой дом и жми Build Here",6)
+return false
+end
+-- ═══════════ v33: БЫСТРЫЙ СПАВН — пул + надёжный детект, БЕЗ ошибки "не прошёл" ═══════════
+local function poolKey(name)
+local nl=name:lower()
+if nl:find("ladder",1,true) then return "ladder" end
+if nl:find("pallet",1,true) then return "pallet" end
+if nl:find("grass",1,true) then return "grass" end
+if nl:find("ball",1,true) then return "ball" end
+return nl
+end
+local function markNow(got)
+local mark=Instance.new("StringValue") mark.Name="RocerSpiderPart" mark.Value="1" mark.Parent=got
+table.insert(repToys,got)
+end
+local function waitRoot(got)
+local root
+local t1=os.clock()
+repeat
+root=toyRoot(got)
+if root then break end
+task.wait(0.03)
+until os.clock()-t1>1.2
+return root
+end
+local function prepToy(got,root)
+for _,p in ipairs(collectParts(got)) do p.CanCollide=false serverSetOwner(p) end
+end
+-- один спавн в пул (используется воркерами)
+local function poolOne(name,pos)
+local before={}
+for _,c in ipairs(toysFolder:GetChildren()) do before[c]=true end
+local res
+pcall(function() res=SpawnToyRF:InvokeServer(name,CFrame.new(pos),Vector3.new(0,0,0)) end)
+local got
+local t0=os.clock()
+while not got and os.clock()-t0<2 and not poolStop do
+if typeof(res)=="Instance" and res.Parent and not res:FindFirstChild("RocerSpiderPart") then got=res
+else
+for _,c in ipairs(toysFolder:GetChildren()) do
+if not before[c] and c.Name==name and (c:IsA("Model") or c:IsA("BasePart")) and not c:FindFirstChild("RocerSpiderPart") then got=c break end
+end
+end
+if not got then task.wait(0.03) end
+end
+if not got then return end
+markNow(got)
+local root=waitRoot(got)
+if not root then destroyToyServer(got) return end
+prepToy(got,root)
+local key=poolKey(name)
+spawnPool[key]=spawnPool[key] or {}
+table.insert(spawnPool[key],{m=got,r=root})
+end
+local function startPrefetch(kind)
+if not repOK then return end
+poolStop=false
+local hrp=getPlayerHRP()
+local center=(hrp and hrp.Position or Vector3.new(0,5,0))
+local ladderName=pickToy("ladder",{"LadderLightwood","LadderLightWood","Ladder"})
+local palletName=pickToy("pallet",{"PalletLightBrown","Pallet"})
+local needL,needP=8,1
+if kind=="shahed" then needL,needP=11,2
+elseif kind=="tripod" then needL,needP=81,245
+elseif kind=="walker" then needL,needP=65,58 end
+task.spawn(function()
+local jobs={}
+if ladderName then for i=1,needL do jobs[#jobs+1]=ladderName end end
+if palletName then for i=1,needP do jobs[#jobs+1]=palletName end end
+local idx=0
+local function worker()
+while not poolStop do
+idx+=1
+local j=jobs[idx]
+if not j then break end
+local pos=clampToHouse(center+Vector3.new(math.random(-7,7),2,math.random(-7,7)))
+poolPending+=1
+poolOne(j,pos)
+poolPending-=1
+end
+end
+for i=1,6 do task.spawn(worker) end
+end)
+end
+local function flushPool()
+poolStop=true
+local t0=os.clock()
+while poolPending>0 and os.clock()-t0<3 do task.wait(0.05) end
+for _,list in pairs(spawnPool) do
+for _,e in ipairs(list) do
+if e.m.Parent then destroyToyServer(e.m) end
+end
+end
+spawnPool={}
+end
+local function clearPool()
+poolStop=true
+spawnPool={}
+end
+-- прямой быстрый спавн (без ожидания CanSpawnToy, без ложных ошибок)
 local function acquireToy(name,pos,mySpider)
 if not repOK then return nil end
-if limitReached then return nil end
-local can=player:FindFirstChild("CanSpawnToy")
-if can then
-local t0=os.clock()
-while not can.Value and os.clock()-t0<2 do task.wait(0.02) end
-if not can.Value then return nil end
-end
 local before={}
 for _,c in ipairs(toysFolder:GetChildren()) do before[c]=true end
 local got
 local conn=toysFolder.ChildAdded:Connect(function(c)
-if not before[c] and (c:IsA("Model") or c:IsA("BasePart")) then got=c end
+if not got and not before[c] and (c:IsA("Model") or c:IsA("BasePart")) and c.Name==name and not c:FindFirstChild("RocerSpiderPart") then got=c end
 end)
-local ok=pcall(function() SpawnToyRF:InvokeServer(name,CFrame.new(pos),Vector3.new(0,0,0)) end)
+local res
+pcall(function() res=SpawnToyRF:InvokeServer(name,CFrame.new(pos),Vector3.new(0,0,0)) end)
 local t0=os.clock()
-while not got and os.clock()-t0<3 do task.wait(0.02) end
+while not got and os.clock()-t0<1.5 do
+if typeof(res)=="Instance" and res.Parent and not res:FindFirstChild("RocerSpiderPart") then got=res break end
+for _,c in ipairs(toysFolder:GetChildren()) do
+if not before[c] and (c:IsA("Model") or c:IsA("BasePart")) and c.Name==name and not c:FindFirstChild("RocerSpiderPart") then got=c break end
+end
+if not got then task.wait(0.02) end
+end
 conn:Disconnect()
-if not ok or not got then return nil end
+if not got then return nil end
+markNow(got)
 if spider~=mySpider then destroyToyServer(got) return nil end
-local root=toyRoot(got)
+local root=waitRoot(got)
 if not root then destroyToyServer(got) return nil end
-serverSetOwner(root)
-for _,p in ipairs(collectParts(got)) do p.CanCollide=false end
-local mark=Instance.new("StringValue") mark.Name="RocerSpiderPart" mark.Value="1" mark.Parent=got
-table.insert(repToys,got)
+prepToy(got,root)
 refreshSpiderFilter()
 return got,root
 end
--- ═══════════ v19: ЗАБОР С КАРТЫ (глубокий поиск + ретраи владельца) ═══════════
-local function scavengeToy(names,pos,mySpider)
-if not repOK then return nil end
-local function match(nl)
-for _,s in ipairs(names) do if nl:find(s,1,true) then return true end end
-return false
-end
-local function tryTake(m)
-if not (m and (m:IsA("Model") or m:IsA("BasePart"))) then return nil end
-if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") then return nil end
-if not match(m.Name:lower()) then return nil end
-if m:FindFirstChild("RocerSpiderPart") then return nil end
-if spider and m:IsDescendantOf(spider) then return nil end
-local char=player.Character
-if char and m:IsDescendantOf(char) then return nil end
-for _,r in ipairs(repToys) do if r==m then return nil end end
-if not toySizeOK(m) then return nil end
-local root=m:IsA("BasePart") and m or (m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart"))
-if not root then return nil end
-serverSetOwner(root)
-for _,p in ipairs(collectParts(m)) do p.CanCollide=false p.Anchored=false p.Massless=true end
-local mark=Instance.new("StringValue") mark.Name="RocerSpiderPart" mark.Value="1" mark.Parent=m
-table.insert(repToys,m) table.insert(scavList,m)
-refreshSpiderFilter()
-pcall(function()
-for attempt=1,3 do
-root.CFrame=CFrame.new(pos)
-root.AssemblyLinearVelocity=Vector3.new(0,0,0)
-root.AssemblyAngularVelocity=Vector3.new(0,0,0)
-task.wait(0.12)
-if (root.Position-pos).Magnitude<6 then break end
-serverSetOwner(root)
-end
-end)
-return m,root
-end
-for _,plr in ipairs(Players:GetPlayers()) do
-local f=Workspace:FindFirstChild(plr.Name.."SpawnedInToys")
-if f then
-for _,m in ipairs(f:GetChildren()) do
-local mm,rr=tryTake(m) if mm then return mm,rr end
-end
-end
-end
-local okDesc,desc=pcall(function() return Workspace:GetDescendants() end)
-if okDesc and desc then
-for _,m in ipairs(desc) do
-local mm,rr=tryTake(m) if mm then return mm,rr end
-end
-end
-return nil
-end
+-- берём из пула (мгновенно) или один прямой спавн; НИКАКОЙ ошибки "не прошёл"
 local function acquireAny(name,names,pos,mySpider)
-if not limitReached then
-local can=player:FindFirstChild("CanSpawnToy")
-local spawnBlocked=(can and not can.Value)
-local m,r
-if not spawnBlocked then
-m,r=acquireToy(name,pos,mySpider)
+if not repOK then return nil end
+pos=clampToHouse(pos)
+local key=poolKey(name)
+local waitable=(key=="ladder" or key=="pallet")
+local t0=os.clock()
+while waitable and os.clock()-t0<3 do
+if spider~=mySpider then return nil end
+local list=spawnPool[key]
+if list and #list>0 then
+local e=table.remove(list)
+if e.m.Parent and e.r.Parent then
+refreshSpiderFilter()
+return e.m,e.r
 end
-if m then return m,r end
-limitReached=true
-setStatus("♻️ Лимит спавна! Спавн ВЫКЛЮЧЕН, беру вещи с карты...")
-Notify("Rocer Hub","♻️ Лимит: спавн отключён, вещи берутся с карты",4)
+elseif poolPending>0 then
+task.wait(0.03)
+else
+break
 end
-local m,r=scavengeToy(names,pos,mySpider)
-if not m then
-setStatus("♻️ На карте нет: "..name.." — пропускаю деталь")
 end
-return m,r
+return acquireToy(name,pos,mySpider)
 end
 local function axisCF(pos,zdir)
 local z=(zdir.Magnitude>0.001) and zdir.Unit or Vector3.new(0,0,1)
@@ -644,34 +1018,13 @@ local Xv,Yv,Zv=AV[Xi],AV[Yi],AV[Zi]
 if Yv:Cross(Zv):Dot(Xv)<0 then Xv=-Xv end
 return CFrame.fromMatrix(center,Xv,Yv,Zv)
 end
-local function stretchToy(parts,root,k)
-if not root or k==1 or #parts==0 then return end
-pcall(function()
-local M=toyAxisFrame(parts,false,root.CFrame)
-if not M then return end
-local rcf=root.CFrame
-local Minv=M:Inverse()
-for _,p in ipairs(parts) do
-local loc=rcf:Inverse()*p.CFrame
-local rel=Minv*loc
-local npos=M:PointToWorldSpace(rel.Position*Vector3.new(1,1,k))
-local axes={rel.RightVector,rel.UpVector,rel.LookVector}
-local comps={p.Size.X,p.Size.Y,p.Size.Z}
-local li=1
-for i2=2,3 do if comps[i2]>comps[li] then li=i2 end end
-if math.abs(axes[li].Z)>0.85 then
-comps[li]=comps[li]*k
-p.Size=Vector3.new(comps[1],comps[2],comps[3])
-end
-p.CFrame=rcf*CFrame.new(npos)*loc.Rotation
-p.Massless=true
-end
-end)
-end
 local function bindToy(model,root,getCF,bodyMode)
 local M=toyAxisFrame(collectParts(model),bodyMode,root.CFrame)
 local rel=M and M:Inverse() or CFrame.new()
-table.insert(repBinds,{root=root,model=model,rel=rel,getCF=getCF})
+local parts={}
+local inv=root.CFrame:Inverse()
+for _,p in ipairs(collectParts(model)) do table.insert(parts,{p=p,off=inv*p.CFrame}) end
+table.insert(repBinds,{root=root,model=model,rel=rel,getCF=getCF,parts=parts})
 return true
 end
 local function newRoot(parent)
@@ -689,40 +1042,54 @@ Notify("Rocer Hub","❌ "..msg,4)
 end
 local function repSync(dt)
 if not repActive then return end
+if not solidDone then
+solidDone=true
+for _,m in ipairs(repToys) do
+for _,p in ipairs(collectParts(m)) do p.CanCollide=true end
+end
+end
 for i=#repBinds,1,-1 do
 local b=repBinds[i]
 if not b.root.Parent or not b.model.Parent then table.remove(repBinds,i)
 else
-b.root.CFrame=b.getCF()*b.rel
+local cf=b.getCF()*b.rel
+b.root.CFrame=cf
+for _,e in ipairs(b.parts) do
+if e.p.Parent and e.p~=b.root then e.p.CFrame=cf*e.off end
+end
 b.root.AssemblyLinearVelocity=Vector3.new(0,0,0)
 b.root.AssemblyAngularVelocity=Vector3.new(0,0,0)
 end
 end
 ownerTimer+=dt
-if ownerTimer>0.6 then
+if ownerTimer>0.1 then
 ownerTimer=0
-local hrp=getPlayerHRP()
-if not hrp then return end
-for _,b in ipairs(repBinds) do
-local po=b.root:FindFirstChild("PartOwner")
-if (not po or po.Value~=player.Name) and (b.root.Position-hrp.Position).Magnitude<28 then
-serverSetOwner(b.root)
+local n=#repBinds
+if n>0 then
+for k=1,math.min(4,n) do
+ownIdx=ownIdx%n+1
+local b=repBinds[ownIdx]
+if b and b.root.Parent then
+for _,e in ipairs(b.parts) do
+if e.p.Parent then serverSetOwner(e.p) end
 end
 end
 end
 end
--- ═══════════ ШАХЕД: сборка из игрушек + полёт ═══════════
+end
+end
+-- ═══════════ ШАХЕД ═══════════
 local function spawnShahed()
 if not repOK then
 setStatus("❌ Нет remote'ов игры")
 if spiderTog then spiderTog.Set(false) end
 return
 end
-setStatus(limitReached and "♻️ Лимит: строю Шахед из вещей с карты..." or "✈️ Ищу паллету и лестницы для Шахеда...")
+setStatus("✈️ Строю Шахед в доме...")
 local palletName=pickToy("pallet",{"PalletLightBrown","Pallet"})
 local ladderName=pickToy("ladder",{"LadderLightwood","LadderLightWood","Ladder"})
-if not palletName then return fail("паллета не найдена среди купленных/карты") end
-if not ladderName then return fail("лестница не найдена среди купленных/карты") end
+if not palletName then return fail("паллета не найдена") end
+if not ladderName then return fail("лестница не найдена") end
 spider=Instance.new("Model",Workspace) spider.Name="LadderSpider"
 spider:SetAttribute("RocerKind","shahed")
 rpSpider=RaycastParams.new() rpSpider.FilterType=Enum.RaycastFilterType.Exclude
@@ -733,19 +1100,19 @@ local hrp=getPlayerHRP()
 local base=(hrp and hrp.Position or Vector3.new(0,10,0))+Vector3.new(0,3,0)
 local pallet,palletRoot=acquireAny(palletName,PALLET_NAMES,base+Vector3.new(0,2,8),mySpider)
 if not alive() then return end
-if not pallet then return fail("паллета не найдена (спавн и карта)") end
+if not pallet then return fail("паллета не заспавнилась в доме") end
 local ladders,roots={},{}
 for i=1,11 do
 if not alive() then return end
 local a=math.rad(i*33)
-local pos=base+Vector3.new(math.sin(a)*12,2,math.cos(a)*12)
+local pos=base+Vector3.new(math.sin(a)*10,2,math.cos(a)*10)
 local m,r=acquireAny(ladderName,LADDER_NAMES,pos,mySpider)
 if not m then break end
 ladders[#ladders+1],roots[#roots+1]=m,r
 setStatus("✈️ Лестницы: "..#ladders.."/11...")
 end
 if not alive() then return end
-if #ladders<8 then return fail("нужно минимум 8 лестниц (спавн или карта)") end
+if #ladders<8 then return fail("нужно минимум 8 лестниц") end
 local _,lSize=partsBBox(collectParts(ladders[1]))
 local dims={lSize.X,lSize.Y,lSize.Z}
 table.sort(dims)
@@ -804,7 +1171,7 @@ if ladders[10] then bindToy(ladders[10],roots[10],function() return body.CFrame*
 if ladders[11] then bindToy(ladders[11],roots[11],function() return body.CFrame*CFrame.new(-(P*0.30+L*0.32),0,-0.42*L)*CFrame.Angles(0,math.rad(-90),0) end,false) end
 local ballName=pickToy("ball",{"Ball","BeachBall","SoccerBall"})
 if ballName then
-local bm,br=acquireAny(ballName,BALL_NAMES,base+Vector3.new(0,2,12),mySpider)
+local bm,br=acquireAny(ballName,BALL_NAMES,base+Vector3.new(0,2,10),mySpider)
 if alive() and bm then
 local _,bSize=partsBBox(collectParts(bm))
 local bR=math.max(bSize.X,bSize.Y,bSize.Z)*0.5
@@ -814,7 +1181,7 @@ end
 if not alive() then return end
 repActive=true
 setStatus("✅ Шахед ВИДЕН ВСЕМ! 1 паллета + "..#ladders.." лестниц")
-Notify("Rocer Hub","✅ Шахед заспавнен и виден всем",4)
+Notify("Rocer Hub","✅ Шахед заспавнен в доме",4)
 end
 local function updateShahed(dt,mv)
 local mvMag=math.min(1,mv.Magnitude)
@@ -848,320 +1215,294 @@ local st=mvMag>0.05 and "✈️ Лечу" or "✈️ Висю"
 if st~=lastStepStatus then lastStepStatus=st setStatus(st) end
 repSync(dt)
 end
--- ═══════════ ТРИПОД v12: кубик спереди, дугообразный купол с крыльями, ноги без пробелов ═══════════
+-- ═══════════ ТРИПОД v12 ═══════════
 local function spawnTripod()
-    if not repOK then
-        setStatus("❌ Нет remote'ов игры")
-        if spiderTog then spiderTog.Set(false) end
-        return
-    end
-    -- НАСТРОЙКИ
-    local LADDERS,BASE_LADDERS=81,27
-    local DOME_TURN=90      -- 90 = купол поперёк
-    local GLOW_SIDE=-1      -- -1 = огни сзади, 1 = спереди
-    local ARC_SIDE=60       -- изгиб к переднему и заднему краю (градусы)
-    local ARC_LONG=75       -- изгиб к боковым концам (градусы)
-    local SLAT_SHIFT=0.09
-    local BOX_ANGLE=30      -- кубик: больше число = ближе к переднему краю
-    local LAMP_KEYS={"lamp","lantern","torch","campfire","candle"}
-    -- паллет в каждом ряду: по 3 новых ряда на концах
-    local plan={3,3,3,3,3,4,5,6,6,6,6,6,6,5,4,3,3,3,3,3}
-    local WING=5                        -- добавка в каждую сторону
-    local WING_FROM,WING_TO=7,14        -- в каких рядах крылья
-
-    -- снимаем старые метки, чтобы вещи прошлой постройки снова можно было взять
-    for _,d in ipairs(Workspace:GetDescendants()) do
-        if d.Name=="RocerSpiderPart" then d:Destroy() end
-    end
-    setStatus("🦿 Строю трипод v12...")
-    local palletName=pickToy("pallet",{"PalletLightBrown","Pallet"})
-    local ladderName=pickToy("ladder",{"LadderLightwood","LadderLightWood","Ladder"})
-    local glowName=pickToy("lamp",{"Lamp","Lantern","Torch","Light"})
-    if glowName and (glowName:lower():find("ladder",1,true) or glowName:lower():find("pallet",1,true)) then glowName=nil end
-    if not palletName then return fail("паллета не найдена (купленные/карта)") end
-    if not ladderName then return fail("лестница не найдена (купленные/карта)") end
-
-    spider=Instance.new("Model",Workspace) spider.Name="LadderSpider"
-    spider:SetAttribute("RocerKind","tripod")
-    rpSpider=RaycastParams.new() rpSpider.FilterType=Enum.RaycastFilterType.Exclude
-    refreshSpiderFilter()
-    local mySpider=spider
-    local function alive() return spider==mySpider end
-    local hrp=getPlayerHRP()
-    local base=(hrp and hrp.Position or Vector3.new(0,10,0))+Vector3.new(0,3,0)
-
-    local function localBox(m,root)
-        local inv=root.CFrame:Inverse()
-        local lo,hi
-        for _,p in ipairs(collectParts(m)) do
-            local cf,h=inv*p.CFrame,p.Size*0.5
-            for _,sx in ipairs({-1,1}) do for _,sy in ipairs({-1,1}) do for _,sz in ipairs({-1,1}) do
-                local c=cf*Vector3.new(sx*h.X,sy*h.Y,sz*h.Z)
-                lo=lo and lo:Min(c) or c
-                hi=hi and hi:Max(c) or c
-            end end end
-        end
-        local size=hi-lo
-        local d={size.X,size.Y,size.Z}
-        table.sort(d)
-        return (lo+hi)*0.5,size,d
-    end
-
-    -- только ОДНА коробка-кабина
-    local cab,cabRoot
-    local glassName
-    for _,n in ipairs(ownedToyNames()) do
-        local l=n:lower()
-        if l:find("glass",1,true) and (l:find("box",1,true) or l:find("cube",1,true)) then glassName=n break end
-    end
-    if glassName then cab,cabRoot=acquireAny(glassName,{glassName:lower()},base+Vector3.new(0,2,6),mySpider) end
-    if not cab then cab,cabRoot=acquireAny(palletName,PALLET_NAMES,base+Vector3.new(0,2,6),mySpider) end
-    if not alive() then return end
-    if not cab then return fail("кабина не найдена") end
-
-    local legM,legR={{},{},{}},{{},{},{}}
-    local got=0
-    local function takeLadders(limit)
-        while got<limit and alive() do
-            local a=math.rad(got*40)
-            local m,r=acquireAny(ladderName,LADDER_NAMES,base+Vector3.new(math.sin(a)*11,2,math.cos(a)*11),mySpider)
-            if not m then break end
-            local li=(got%3)+1
-            got+=1
-            table.insert(legM[li],m) table.insert(legR[li],r)
-            setStatus("🦿 Лестницы: "..got.."/"..LADDERS.."...")
-        end
-    end
-    takeLadders(BASE_LADDERS)
-    if not alive() then return end
-
-    local rows=#plan
-    local need1,need2=(WING_TO-WING_FROM+1)*WING*2,0
-    for j=1,rows do
-        need1+=plan[j]
-        if j<rows then need2+=math.min(plan[j],plan[j+1]) end
-    end
-    local need=need1+need2
-    local dpal,droots={},{}
-    local function takePallets(limit)
-        while #dpal<limit and alive() do
-            local a=math.rad(#dpal*10)
-            local m,r=acquireAny(palletName,PALLET_NAMES,base+Vector3.new(math.sin(a)*13,2,math.cos(a)*13),mySpider)
-            if not m then break end
-            dpal[#dpal+1],droots[#droots+1]=m,r
-            setStatus("🦿 Купол: "..#dpal.."/"..need.."...")
-        end
-    end
-    takePallets(need1) -- сначала форма
-    takeLadders(LADDERS) -- потом высота ног
-    takePallets(need)  -- в конце 2-й слой
-    if not alive() then return end
-    if #dpal<14 then return fail("нужно минимум 14 паллет") end
-
-    local glowM,glowR={},{}
-    if glowName then
-        for i=1,2 do
-            if not alive() then return end
-            local m,r=acquireAny(glowName,LAMP_KEYS,base+Vector3.new(i*4,2,8),mySpider)
-            if not m then break end
-            glowM[i],glowR[i]=m,r
-        end
-    end
-
-    if not alive() then return end
-    -- передний кубик: 6 паллет из 2-го слоя, форму купола не трогаем
-    local boxM,boxR={},{}
-    while #boxM<6 and #dpal>need1 do
-        table.insert(boxM,table.remove(dpal)) table.insert(boxR,table.remove(droots))
-    end
-    local lampM,lampR
-    if glowName then lampM,lampR=acquireAny(glowName,LAMP_KEYS,base+Vector3.new(0,2,-16),mySpider) end
-    if not alive() then return end
-
-    -- без пробелов: короткие лестницы не берём, ставим внахлёст
-    local lens={}
-    for li=1,3 do
-        for j,m in ipairs(legM[li]) do
-            local _,_,d=localBox(m,legR[li][j])
-            table.insert(lens,d[3])
-        end
-    end
-    table.sort(lens)
-    local median=lens[math.ceil(#lens/2)] or 0
-    local minLen=median
-    for li=1,3 do
-        for j=#legM[li],1,-1 do
-            local _,_,d=localBox(legM[li][j],legR[li][j])
-            if d[3]<median*0.85 then
-                table.remove(legM[li],j) table.remove(legR[li],j)
-            else
-                minLen=math.min(minLen,d[3])
-            end
-        end
-    end
-    local per=math.min(#legM[1],#legM[2],#legM[3])
-    if per<3 then return fail("нужно минимум 9 лестниц") end
-    local nThigh=math.max(1,math.floor(per*2/9+0.5))
-    local nShin=per-nThigh
-    local Ls=minLen*0.9
-    local cabCenter,cSize=localBox(cab,cabRoot)
-    local cabHY=cSize.Y*0.5
-    local _,_,dD=localBox(dpal[1],droots[1])
-    local T2,W,P=dD[1],dD[2],dD[3]
-    if Ls<2 or P<2 then return fail("не удалось измерить игрушки") end
-
-    -- форма купола: две дуги
-    local stepX,stepZ=W*0.8,P*0.95
-    local halfWa,halfLa=(6+WING*2)*stepX/2,rows*stepZ/2
-    local Rx,Rz=halfWa/math.rad(ARC_SIDE),halfLa/math.rad(ARC_LONG)
-    local halfW,halfL=Rx*math.sin(math.rad(ARC_SIDE)),Rz*math.sin(math.rad(ARC_LONG))
-    local domeH=Rz*(1-math.cos(math.rad(ARC_LONG)))
-    local topY=cabHY+0.3+domeH*0.4
-
-    local thigh,shin=Ls*nThigh,Ls*nShin
-    BODY_W=halfL*2
-    HIP_R=math.max(1.6,W*1.2)
-    TR_FOOT_R=HIP_R+thigh*0.906+shin*0.174
-    TR_DROP=shin*0.985-thigh*0.423
-    trRideY=cabHY+2.0
-
-    local spawnPos=hrp and hrp.Position or base
-    local ray=Workspace:Raycast(spawnPos+Vector3.new(0,3,0),Vector3.new(0,-100,0),rpSpider)
-    groundUnder=ray and ray.Position.Y or (spawnPos.Y-10)
-    bodyPos=Vector3.new(spawnPos.X,0,spawnPos.Z)
-    local lv=hrp and hrp.CFrame.LookVector or Vector3.new(0,0,1)
-    yaw=math.atan2(lv.X,lv.Z)
-    body=newRoot(spider)
-    legs={}
-    local gSum=0
-    for i,angle in ipairs(TR_LEG_ANGLES) do
-        local a=yaw+math.rad(angle)
-        local px,pz=bodyPos.X+math.sin(a)*TR_FOOT_R,bodyPos.Z+math.cos(a)*TR_FOOT_R
-        local g=rayGround(px,pz,groundUnder+40) or groundUnder
-        gSum+=g
-        local foot=Vector3.new(px,g,pz)
-        table.insert(legs,{root=newRoot(spider),angle=angle,phase=(i-1)*(TWO_PI/3),planted=foot,footTarget=foot,ideal=foot,swingFrom=nil,wasSwing=false,len=thigh+shin,footR=TR_FOOT_R})
-    end
-    bodyYcur=(gSum/#legs)+TR_DROP-HIP_Y
-    amp,gaitT=0,0
-    pitchCur,rollCur=0,0
-    lastStepStatus=""
-    stats.spawns+=1
-    repBinds={}
-    eyeGlows={}
-
-    table.insert(repBinds,{root=cabRoot,model=cab,rel=CFrame.new(-cabCenter),getCF=function() return body.CFrame end})
-
-    local function jointPoints(leg)
-        local bcf=body.CFrame
-        local rot=CFrame.Angles(0,math.rad(leg.angle),0)
-        local hip=bcf*(rot*Vector3.new(0,HIP_Y,HIP_R))
-        local d=leg.footTarget-hip
-        local A,B=thigh,shin
-        local dist=math.clamp(d.Magnitude,B-A+0.1,A+B-0.1)
-        local dir=d.Unit
-        local pole=bcf:VectorToWorldSpace(rot*Vector3.new(0,1,1))
-        local perp=(pole-dir*pole:Dot(dir)).Unit
-        local cosA=math.clamp((A*A+dist*dist-B*B)/(2*A*dist),-1,1)
-        local knee=hip+dir*(A*cosA)+perp*(A*math.sqrt(1-cosA*cosA))
-        local foot=knee+(hip+dir*dist-knee).Unit*B
-        return hip,knee,foot
-    end
-
-    for i,leg in ipairs(legs) do
-        for j=1,per do
-            bindToy(legM[i][j],legR[i][j],function()
-                local hip,knee,foot=jointPoints(leg)
-                if j<=nThigh then
-                    return axisCF(hip:Lerp(knee,(j-0.5)/nThigh),knee-hip)
-                end
-                return axisCF(knee:Lerp(foot,(j-nThigh-0.5)/nShin),foot-knee)
-            end,false)
-        end
-    end
-
-    -- порядок: основа, крылья, 2-й слой (чего не хватит, то с конца)
-    local places,second,wings={},{},{}
-    local function slot(list,sx,j,dz,lift,order)
-        local sz=(j-(rows+1)/2+dz)*stepZ
-        table.insert(list,{sx=sx,sz=sz,lift=lift,d=order or math.abs(sz)+math.abs(sx)*0.01})
-    end
-    for j=1,rows do
-        local count=plan[j]
-        for i=1,count do slot(places,(i-(count+1)/2)*stepX,j,0,((i+j)%2)*0.05) end
-        if j>=WING_FROM and j<=WING_TO then
-            for k=1,WING do
-                for _,side in ipairs({-1,1}) do
-                    local sx=side*((count-1)/2+k)*stepX
-                    slot(wings,sx,j,0,((k+j)%2)*0.05,k*1000+math.abs(j-(rows+1)/2))
-                end
-            end
-        end
-        if j<rows then
-            local c=math.min(count,plan[j+1])
-            for i=1,c do slot(second,(i-(c+1)/2)*stepX+W*SLAT_SHIFT,j,0.5,T2+0.1) end
-        end
-    end
-    for _,list in ipairs({places,wings,second}) do table.sort(list,function(a,b) return a.d<b.d end) end
-    for _,list in ipairs({wings,second}) do
-        for _,v in ipairs(list) do table.insert(places,v) end
-    end
-
-    local turn=CFrame.Angles(0,math.rad(DOME_TURN),0)
-    for i=1,math.min(#dpal,#places) do
-        local s=places[i]
-        local ax,az=s.sx/Rx,s.sz/Rz
-        local pos=Vector3.new(Rx*math.sin(ax),topY+Rx*(math.cos(ax)-1)+Rz*(math.cos(az)-1),Rz*math.sin(az))
-        pos+=Vector3.new(math.tan(ax),1,math.tan(az)).Unit*s.lift
-        local offset=turn*CFrame.new(pos)*CFrame.Angles(az,0,0)*CFrame.Angles(0,0,-ax)
-        bindToy(dpal[i],droots[i],function() return body.CFrame*offset end,false)
-    end
-
-    -- кубик: верх вплотную к куполу, спереди по ходу движения
-    if #boxM>0 then
-        local reach=0
-        for i=1,math.min(#dpal,#places) do
-            local v=places[i]
-            if math.abs(v.sz)<=stepZ then reach=math.max(reach,math.abs(v.sx)) end
-        end
-        local ax=math.min(math.rad(BOX_ANGLE),reach/Rx)
-        local boxCF=CFrame.new(0,topY+Rx*(math.cos(ax)-1),Rx*math.sin(ax))*CFrame.Angles(ax,0,0)*CFrame.new(0,-(T2+W/2),0)
-        local side=CFrame.Angles(0,0,math.rad(90))
-        local function wall(z) return CFrame.fromMatrix(Vector3.new(0,0,z),Vector3.new(0,1,0),Vector3.new(0,0,1)) end
-        local faces={
-            CFrame.new(0,W/2,0),CFrame.new(0,-W/2,0),
-            CFrame.new(-W/2,0,0)*side,CFrame.new(W/2,0,0)*side,
-            wall(P/2),wall(-P/2),
-        }
-        for i=1,#boxM do
-            local offset=boxCF*faces[i]
-            bindToy(boxM[i],boxR[i],function() return body.CFrame*offset end,false)
-        end
-        local lampCF=boxCF*CFrame.new(0,0,P/2+1.2)
-        if lampM then bindToy(lampM,lampR,function() return body.CFrame*lampCF end,false) end
-        local p=Instance.new("Part",spider) p.Name="RocerGlow" p.Shape=Enum.PartType.Ball p.Size=Vector3.new(1.6,1.6,1.6)
-        p.Material=Enum.Material.Neon p.Color=Color3.fromRGB(255,240,160) p.CanCollide=false p.Anchored=true p.Massless=true p.CanQuery=false p.CanTouch=false
-        local pl=Instance.new("PointLight",p) pl.Color=p.Color pl.Range=28 pl.Brightness=3
-        table.insert(eyeGlows,{part=p,cf=lampCF})
-    end
-
-    -- огни за куполом
-    local turned=(DOME_TURN%180)~=0
-    local depth=turned and (halfW+W/2) or (halfL+P/2)
-    local width=turned and halfL or halfW
-    for i,side in ipairs({-1,1}) do
-        local cf=CFrame.new(side*width*0.35,topY-domeH*0.5,GLOW_SIDE*(depth+2.5))
-        if glowM[i] then bindToy(glowM[i],glowR[i],function() return body.CFrame*cf end,false) end
-        local p=Instance.new("Part",spider) p.Name="RocerGlow" p.Shape=Enum.PartType.Ball p.Size=Vector3.new(1.6,1.6,1.6)
-        p.Material=Enum.Material.Neon p.Color=Color3.fromRGB(255,230,100) p.CanCollide=false p.Anchored=true p.Massless=true p.CanQuery=false p.CanTouch=false
-        local pl=Instance.new("PointLight",p) pl.Color=p.Color pl.Range=28 pl.Brightness=3
-        table.insert(eyeGlows,{part=p,cf=cf})
-    end
-
-    repActive=true
-    local msg="✅ v12: паллет "..#dpal.."/"..need..", лестниц "..got.."/"..LADDERS
-    setStatus(msg)
-    Notify("Rocer Hub",msg,6)
+if not repOK then
+setStatus("❌ Нет remote'ов игры")
+if spiderTog then spiderTog.Set(false) end
+return
+end
+local LADDERS,BASE_LADDERS=81,27
+local DOME_TURN=90
+local GLOW_SIDE=-1
+local ARC_SIDE=60
+local ARC_LONG=75
+local SLAT_SHIFT=0.09
+local BOX_ANGLE=30
+local LAMP_KEYS={"lamp","lantern","torch","campfire","candle"}
+local plan={3,3,3,3,3,4,5,6,6,6,6,6,6,5,4,3,3,3,3,3}
+local WING=5
+local WING_FROM,WING_TO=7,14
+for _,d in ipairs(Workspace:GetDescendants()) do
+if d.Name=="RocerSpiderPart" then d:Destroy() end
+end
+setStatus("🦿 Строю трипод v12 в доме...")
+local palletName=pickToy("pallet",{"PalletLightBrown","Pallet"})
+local ladderName=pickToy("ladder",{"LadderLightwood","LadderLightWood","Ladder"})
+local glowName=pickToy("lamp",{"Lamp","Lantern","Torch","Light"})
+if glowName and (glowName:lower():find("ladder",1,true) or glowName:lower():find("pallet",1,true)) then glowName=nil end
+if not palletName then return fail("паллета не найдена") end
+if not ladderName then return fail("лестница не найдена") end
+spider=Instance.new("Model",Workspace) spider.Name="LadderSpider"
+spider:SetAttribute("RocerKind","tripod")
+rpSpider=RaycastParams.new() rpSpider.FilterType=Enum.RaycastFilterType.Exclude
+refreshSpiderFilter()
+local mySpider=spider
+local function alive() return spider==mySpider end
+local hrp=getPlayerHRP()
+local base=(hrp and hrp.Position or Vector3.new(0,10,0))+Vector3.new(0,3,0)
+local function localBox(m,root)
+local inv=root.CFrame:Inverse()
+local lo,hi
+for _,p in ipairs(collectParts(m)) do
+local cf,h=inv*p.CFrame,p.Size*0.5
+for _,sx in ipairs({-1,1}) do for _,sy in ipairs({-1,1}) do for _,sz in ipairs({-1,1}) do
+local c=cf*Vector3.new(sx*h.X,sy*h.Y,sz*h.Z)
+lo=lo and lo:Min(c) or c
+hi=hi and hi:Max(c) or c
+end end end
+end
+local size=hi-lo
+local d={size.X,size.Y,size.Z}
+table.sort(d)
+return (lo+hi)*0.5,size,d
+end
+local cab,cabRoot
+local glassName
+for _,n in ipairs(ownedToyNames()) do
+local l=n:lower()
+if l:find("glass",1,true) and (l:find("box",1,true) or l:find("cube",1,true)) then glassName=n break end
+end
+if glassName then cab,cabRoot=acquireAny(glassName,{glassName:lower()},base+Vector3.new(0,2,6),mySpider) end
+if not cab then cab,cabRoot=acquireAny(palletName,PALLET_NAMES,base+Vector3.new(0,2,6),mySpider) end
+if not alive() then return end
+if not cab then return fail("кабина не найдена") end
+local legM,legR={{},{},{}},{{},{},{}}
+local got=0
+local function takeLadders(limit)
+while got<limit and alive() do
+local a=math.rad(got*40)
+local m,r=acquireAny(ladderName,LADDER_NAMES,base+Vector3.new(math.sin(a)*10,2,math.cos(a)*10),mySpider)
+if not m then break end
+local li=(got%3)+1
+got+=1
+table.insert(legM[li],m) table.insert(legR[li],r)
+setStatus("🦿 Лестницы: "..got.."/"..LADDERS.."...")
+end
+end
+takeLadders(BASE_LADDERS)
+if not alive() then return end
+local rows=#plan
+local need1,need2=(WING_TO-WING_FROM+1)*WING*2,0
+for j=1,rows do
+need1+=plan[j]
+if j<rows then need2+=math.min(plan[j],plan[j+1]) end
+end
+local need=need1+need2
+local dpal,droots={},{}
+local function takePallets(limit)
+while #dpal<limit and alive() do
+local a=math.rad(#dpal*10)
+local m,r=acquireAny(palletName,PALLET_NAMES,base+Vector3.new(math.sin(a)*11,2,math.cos(a)*11),mySpider)
+if not m then break end
+dpal[#dpal+1],droots[#droots+1]=m,r
+setStatus("🦿 Купол: "..#dpal.."/"..need.."...")
+end
+end
+takePallets(need1)
+takeLadders(LADDERS)
+takePallets(need)
+if not alive() then return end
+if #dpal<14 then return fail("нужно минимум 14 паллет") end
+local glowM,glowR={},{}
+if glowName then
+for i=1,2 do
+if not alive() then return end
+local m,r=acquireAny(glowName,LAMP_KEYS,base+Vector3.new(i*4,2,8),mySpider)
+if not m then break end
+glowM[i],glowR[i]=m,r
+end
+end
+if not alive() then return end
+local boxM,boxR={},{}
+while #boxM<6 and #dpal>need1 do
+table.insert(boxM,table.remove(dpal)) table.insert(boxR,table.remove(droots))
+end
+local lampM,lampR
+if glowName then lampM,lampR=acquireAny(glowName,LAMP_KEYS,base+Vector3.new(0,2,-14),mySpider) end
+if not alive() then return end
+local lens={}
+for li=1,3 do
+for j,m in ipairs(legM[li]) do
+local _,_,d=localBox(m,legR[li][j])
+table.insert(lens,d[3])
+end
+end
+table.sort(lens)
+local median=lens[math.ceil(#lens/2)] or 0
+local minLen=median
+for li=1,3 do
+for j=#legM[li],1,-1 do
+local _,_,d=localBox(legM[li][j],legR[li][j])
+if d[3]<median*0.85 then
+table.remove(legM[li],j) table.remove(legR[li],j)
+else
+minLen=math.min(minLen,d[3])
+end
+end
+end
+local per=math.min(#legM[1],#legM[2],#legM[3])
+if per<3 then return fail("нужно минимум 9 лестниц") end
+local nThigh=math.max(1,math.floor(per*2/9+0.5))
+local nShin=per-nThigh
+local Ls=minLen*0.9
+local cabCenter,cSize=localBox(cab,cabRoot)
+local cabHY=cSize.Y*0.5
+local _,_,dD=localBox(dpal[1],droots[1])
+local T2,W,P=dD[1],dD[2],dD[3]
+if Ls<2 or P<2 then return fail("не удалось измерить игрушки") end
+local stepX,stepZ=W*0.8,P*0.95
+local halfWa,halfLa=(6+WING*2)*stepX/2,rows*stepZ/2
+local Rx,Rz=halfWa/math.rad(ARC_SIDE),halfLa/math.rad(ARC_LONG)
+local halfW,halfL=Rx*math.sin(math.rad(ARC_SIDE)),Rz*math.sin(math.rad(ARC_LONG))
+local domeH=Rz*(1-math.cos(math.rad(ARC_LONG)))
+local topY=cabHY+0.3+domeH*0.4
+local thigh,shin=Ls*nThigh,Ls*nShin
+BODY_W=halfL*2
+HIP_R=math.max(1.6,W*1.2)
+TR_FOOT_R=HIP_R+thigh*0.906+shin*0.174
+TR_DROP=shin*0.985-thigh*0.423
+trRideY=cabHY+2.0
+local spawnPos=hrp and hrp.Position or base
+local ray=Workspace:Raycast(spawnPos+Vector3.new(0,3,0),Vector3.new(0,-100,0),rpSpider)
+groundUnder=ray and ray.Position.Y or (spawnPos.Y-10)
+bodyPos=Vector3.new(spawnPos.X,0,spawnPos.Z)
+local lv=hrp and hrp.CFrame.LookVector or Vector3.new(0,0,1)
+yaw=math.atan2(lv.X,lv.Z)
+body=newRoot(spider)
+legs={}
+local gSum=0
+for i,angle in ipairs(TR_LEG_ANGLES) do
+local a=yaw+math.rad(angle)
+local px,pz=bodyPos.X+math.sin(a)*TR_FOOT_R,bodyPos.Z+math.cos(a)*TR_FOOT_R
+local g=rayGround(px,pz,groundUnder+40) or groundUnder
+gSum+=g
+local foot=Vector3.new(px,g,pz)
+table.insert(legs,{root=newRoot(spider),angle=angle,phase=(i-1)*(TWO_PI/3),planted=foot,footTarget=foot,ideal=foot,swingFrom=nil,wasSwing=false,len=thigh+shin,footR=TR_FOOT_R})
+end
+bodyYcur=(gSum/#legs)+TR_DROP-HIP_Y
+amp,gaitT=0,0
+pitchCur,rollCur=0,0
+lastStepStatus=""
+stats.spawns+=1
+repBinds={}
+eyeGlows={}
+table.insert(repBinds,{root=cabRoot,model=cab,rel=CFrame.new(-cabCenter),getCF=function() return body.CFrame end,parts=(function()
+local t={} local inv=cabRoot.CFrame:Inverse()
+for _,p in ipairs(collectParts(cab)) do table.insert(t,{p=p,off=inv*p.CFrame}) end
+return t
+end)()})
+local function jointPoints(leg)
+local bcf=body.CFrame
+local rot=CFrame.Angles(0,math.rad(leg.angle),0)
+local hip=bcf*(rot*Vector3.new(0,HIP_Y,HIP_R))
+local d=leg.footTarget-hip
+local A,B=thigh,shin
+local dist=math.clamp(d.Magnitude,B-A+0.1,A+B-0.1)
+local dir=d.Unit
+local pole=bcf:VectorToWorldSpace(rot*Vector3.new(0,1,1))
+local perp=(pole-dir*pole:Dot(dir)).Unit
+local cosA=math.clamp((A*A+dist*dist-B*B)/(2*A*dist),-1,1)
+local knee=hip+dir*(A*cosA)+perp*(A*math.sqrt(1-cosA*cosA))
+local foot=knee+(hip+dir*dist-knee).Unit*B
+return hip,knee,foot
+end
+for i,leg in ipairs(legs) do
+for j=1,per do
+bindToy(legM[i][j],legR[i][j],function()
+local hip,knee,foot=jointPoints(leg)
+if j<=nThigh then
+return axisCF(hip:Lerp(knee,(j-0.5)/nThigh),knee-hip)
+end
+return axisCF(knee:Lerp(foot,(j-nThigh-0.5)/nShin),foot-knee)
+end,false)
+end
+end
+local places,second,wings={},{},{}
+local function slot(list,sx,j,dz,lift,order)
+local sz=(j-(rows+1)/2+dz)*stepZ
+table.insert(list,{sx=sx,sz=sz,lift=lift,d=order or math.abs(sz)+math.abs(sx)*0.01})
+end
+for j=1,rows do
+local count=plan[j]
+for i=1,count do slot(places,(i-(count+1)/2)*stepX,j,0,((i+j)%2)*0.05) end
+if j>=WING_FROM and j<=WING_TO then
+for k=1,WING do
+for _,side in ipairs({-1,1}) do
+local sx=side*((count-1)/2+k)*stepX
+slot(wings,sx,j,0,((k+j)%2)*0.05,k*1000+math.abs(j-(rows+1)/2))
+end
+end
+end
+if j<rows then
+local c=math.min(count,plan[j+1])
+for i=1,c do slot(second,(i-(c+1)/2)*stepX+W*SLAT_SHIFT,j,0.5,T2+0.1) end
+end
+end
+for _,list in ipairs({places,wings,second}) do table.sort(list,function(a,b) return a.d<b.d end) end
+for _,list in ipairs({wings,second}) do
+for _,v in ipairs(list) do table.insert(places,v) end
+end
+local turn=CFrame.Angles(0,math.rad(DOME_TURN),0)
+for i=1,math.min(#dpal,#places) do
+local s=places[i]
+local ax,az=s.sx/Rx,s.sz/Rz
+local pos=Vector3.new(Rx*math.sin(ax),topY+Rx*(math.cos(ax)-1)+Rz*(math.cos(az)-1),Rz*math.sin(az))
+pos+=Vector3.new(math.tan(ax),1,math.tan(az)).Unit*s.lift
+local offset=turn*CFrame.new(pos)*CFrame.Angles(az,0,0)*CFrame.Angles(0,0,-ax)
+bindToy(dpal[i],droots[i],function() return body.CFrame*offset end,false)
+end
+if #boxM>0 then
+local reach=0
+for i=1,math.min(#dpal,#places) do
+local v=places[i]
+if math.abs(v.sz)<=stepZ then reach=math.max(reach,math.abs(v.sx)) end
+end
+local ax=math.min(math.rad(BOX_ANGLE),reach/Rx)
+local boxCF=CFrame.new(0,topY+Rx*(math.cos(ax)-1),Rx*math.sin(ax))*CFrame.Angles(ax,0,0)*CFrame.new(0,-(T2+W/2),0)
+local side=CFrame.Angles(0,0,math.rad(90))
+local function wall(z) return CFrame.fromMatrix(Vector3.new(0,0,z),Vector3.new(0,1,0),Vector3.new(0,0,1)) end
+local faces={
+CFrame.new(0,W/2,0),CFrame.new(0,-W/2,0),
+CFrame.new(-W/2,0,0)*side,CFrame.new(W/2,0,0)*side,
+wall(P/2),wall(-P/2),
+}
+for i=1,#boxM do
+local offset=boxCF*faces[i]
+bindToy(boxM[i],boxR[i],function() return body.CFrame*offset end,false)
+end
+local lampCF=boxCF*CFrame.new(0,0,P/2+1.2)
+if lampM then bindToy(lampM,lampR,function() return body.CFrame*lampCF end,false) end
+local p=Instance.new("Part",spider) p.Name="RocerGlow" p.Shape=Enum.PartType.Ball p.Size=Vector3.new(1.6,1.6,1.6)
+p.Material=Enum.Material.Neon p.Color=Color3.fromRGB(255,240,160) p.CanCollide=false p.Anchored=true p.Massless=true p.CanQuery=false p.CanTouch=false
+local pl=Instance.new("PointLight",p) pl.Color=p.Color pl.Range=28 pl.Brightness=3
+table.insert(eyeGlows,{part=p,cf=lampCF})
+end
+local turned=(DOME_TURN%180)~=0
+local depth=turned and (halfW+W/2) or (halfL+P/2)
+local width=turned and halfL or halfW
+for i,side in ipairs({-1,1}) do
+local cf=CFrame.new(side*width*0.35,topY-domeH*0.5,GLOW_SIDE*(depth+2.5))
+if glowM[i] then bindToy(glowM[i],glowR[i],function() return body.CFrame*cf end,false) end
+local p=Instance.new("Part",spider) p.Name="RocerGlow" p.Shape=Enum.PartType.Ball p.Size=Vector3.new(1.6,1.6,1.6)
+p.Material=Enum.Material.Neon p.Color=Color3.fromRGB(255,230,100) p.CanCollide=false p.Anchored=true p.Massless=true p.CanQuery=false p.CanTouch=false
+local pl=Instance.new("PointLight",p) pl.Color=p.Color pl.Range=28 pl.Brightness=3
+table.insert(eyeGlows,{part=p,cf=cf})
+end
+repActive=true
+local msg="✅ Трипод v12: паллет "..#dpal.."/"..need..", лестниц "..got.."/"..LADDERS
+setStatus(msg)
+Notify("Rocer Hub",msg,6)
 end
 local function updateTripod(dt,mv)
 local mvMag=math.min(1,mv.Magnitude)
@@ -1239,25 +1580,397 @@ hrp.CFrame=CFrame.new(ridePos)*CFrame.Angles(0,yaw,0)
 end
 repSync(dt)
 end
-local function spawnSpider()
-if spider then spider:Destroy() end
-destroyRepToys()
-riding,carried,liftPhase,phaseT=false,false,0,0
-sdPhase,sdT,pendingDelete=0,0,false
-spider,body,legs=nil,nil,{}
-eyeGlows={}
-if modelKind=="shahed" then return spawnShahed() end
-if modelKind=="tripod" then return spawnTripod() end
+-- ═══════════ ШАГОХОД v3 ═══════════
+local wk={}
+local function spawnWalker()
 if not repOK then
 setStatus("❌ Нет remote'ов игры")
 if spiderTog then spiderTog.Set(false) end
 return
 end
-setStatus(limitReached and "♻️ Лимит: строю Паука из вещей с карты..." or "🕷️ Ищу паллету и лестницы...")
+local LADDERS,BASE_LADDERS=65,60
+local HULL_PAL,HEAD_PAL,FOOT_PAL=44,10,4
+local NECK_LEN,NECK_PITCH=3,20
+local GUN_N,GUN_HIDE=2,0.80
+for _,d in ipairs(Workspace:GetDescendants()) do
+if d.Name=="RocerSpiderPart" then d:Destroy() end
+end
+setStatus("🦾 Строю Шагоход v3 в доме...")
 local palletName=pickToy("pallet",{"PalletLightBrown","Pallet"})
 local ladderName=pickToy("ladder",{"LadderLightwood","LadderLightWood","Ladder"})
-if not palletName then return fail("паллета не найдена среди купленных/карты") end
-if not ladderName then return fail("лестница не найдена среди купленных/карты") end
+local glowName=pickToy("lamp",{"Lamp","Lantern","Torch","Light"})
+local grassName=pickToy("grass",{"GrassBox","GrassBoxGreen","GrassBoxRed","GrassBoxBlue","GrassBoxPurple"})
+if glowName and (glowName:lower():find("ladder",1,true) or glowName:lower():find("pallet",1,true)) then glowName=nil end
+if not palletName then return fail("паллета не найдена") end
+if not ladderName then return fail("лестница не найдена") end
+spider=Instance.new("Model",Workspace) spider.Name="LadderSpider"
+spider:SetAttribute("RocerKind","walker")
+rpSpider=RaycastParams.new() rpSpider.FilterType=Enum.RaycastFilterType.Exclude
+refreshSpiderFilter()
+local mySpider=spider
+local function alive() return spider==mySpider end
+local hrp=getPlayerHRP()
+local base=(hrp and hrp.Position or Vector3.new(0,10,0))+Vector3.new(0,3,0)
+local function localBox(m,root)
+local inv=root.CFrame:Inverse()
+local lo,hi
+for _,p in ipairs(collectParts(m)) do
+local cf,h=inv*p.CFrame,p.Size*0.5
+for _,sx in ipairs({-1,1}) do for _,sy in ipairs({-1,1}) do for _,sz in ipairs({-1,1}) do
+local c=cf*Vector3.new(sx*h.X,sy*h.Y,sz*h.Z)
+lo=lo and lo:Min(c) or c
+hi=hi and hi:Max(c) or c
+end end end
+end
+local size=hi-lo
+local d={size.X,size.Y,size.Z}
+table.sort(d)
+return (lo+hi)*0.5,size,d
+end
+local legM,legR={{},{},{},{}},{{},{},{},{}}
+local got=0
+local function takeLadders(limit)
+while got<limit and alive() do
+local a=math.rad(got*37)
+local m,r=acquireAny(ladderName,LADDER_NAMES,base+Vector3.new(math.sin(a)*10,2,math.cos(a)*10),mySpider)
+if not m then break end
+local li=(got%4)+1
+got+=1
+table.insert(legM[li],m) table.insert(legR[li],r)
+setStatus("🦾 Лестницы: "..got.."/"..LADDERS.."...")
+end
+end
+local dpal,droots={},{}
+local function takePallets(limit)
+while #dpal<limit and alive() do
+local a=math.rad(#dpal*11)
+local m,r=acquireAny(palletName,PALLET_NAMES,base+Vector3.new(math.sin(a)*11,2,math.cos(a)*11),mySpider)
+if not m then break end
+dpal[#dpal+1],droots[#droots+1]=m,r
+setStatus("🦾 Паллеты: "..#dpal.."/"..(HULL_PAL+HEAD_PAL+FOOT_PAL).."...")
+end
+end
+takePallets(HEAD_PAL+FOOT_PAL)
+takeLadders(BASE_LADDERS)
+takePallets(HEAD_PAL+FOOT_PAL+HULL_PAL)
+if not alive() then return end
+if #dpal<20 then return fail("нужно минимум 20 паллет") end
+local neckM,neckR={},{}
+for i=1,NECK_LEN do
+if not alive() then return end
+local m,r=acquireAny(ladderName,LADDER_NAMES,base+Vector3.new(0,2,12+i*3),mySpider)
+if not m then break end
+neckM[i],neckR[i]=m,r
+got+=1
+setStatus("🦾 Шея: "..#neckM.."/"..NECK_LEN.."...")
+end
+if not alive() then return end
+local gunM,gunR={},{}
+for i=1,GUN_N do
+if not alive() then return end
+local m,r=acquireAny(ladderName,LADDER_NAMES,base+Vector3.new(i*3,2,14),mySpider)
+if not m then break end
+gunM[i],gunR[i]=m,r
+got+=1
+end
+if not alive() then return end
+local headM,headR={},{}
+while #headM<HEAD_PAL and #dpal>0 do
+table.insert(headM,table.remove(dpal,1)) table.insert(headR,table.remove(droots,1))
+end
+local footM,footR={},{}
+while #footM<FOOT_PAL and #dpal>0 do
+table.insert(footM,table.remove(dpal,1)) table.insert(footR,table.remove(droots,1))
+end
+local cageM,cageR={},{}
+if grassName then
+for i=1,4 do
+if not alive() then return end
+local a=math.rad(i*90+45)
+local m,r=acquireAny(grassName,GRASS_NAMES,base+Vector3.new(math.sin(a)*12,2,math.cos(a)*12),mySpider)
+if not m then break end
+cageM[i],cageR[i]=m,r
+setStatus("🦾 Клетки GrassBox: "..#cageM.."/4...")
+end
+end
+if not alive() then return end
+local lampM,lampR
+if glowName then lampM,lampR=acquireAny(glowName,GLOW_NAMES,base+Vector3.new(0,2,-14),mySpider) end
+if not alive() then return end
+local lens={}
+for li=1,4 do
+for j,m in ipairs(legM[li]) do
+local _,_,d=localBox(m,legR[li][j])
+table.insert(lens,d[3])
+end
+end
+table.sort(lens)
+local median=lens[math.ceil(#lens/2)] or 0
+local minLen=median
+for li=1,4 do
+for j=#legM[li],1,-1 do
+local _,_,d=localBox(legM[li][j],legR[li][j])
+if d[3]<median*0.85 then
+table.remove(legM[li],j) table.remove(legR[li],j)
+else
+minLen=math.min(minLen,d[3])
+end
+end
+end
+local per=math.min(#legM[1],#legM[2],#legM[3],#legM[4])
+if per<6 then return fail("нужно минимум 24 лестницы") end
+for li=1,4 do
+for j=#legM[li],per+1,-1 do
+destroyToyServer(legM[li][j])
+table.remove(legM[li],j) table.remove(legR[li],j)
+end
+end
+local nThigh=math.max(1,math.floor(per/3+0.5))
+local nShin=per-nThigh
+local Ls=minLen*0.9
+local thigh,shin=nThigh*Ls,nShin*Ls
+local totalLen=thigh+shin
+local DROP=totalLen*0.8
+local _,_,dD=localBox(dpal[1] or headM[1],droots[1] or headR[1])
+local T2,W,P=dD[1],dD[2],dD[3]
+if Ls<2 or P<2 then return fail("не удалось измерить игрушки") end
+local stepX,stepZ=W*0.96,P*0.96
+local hxT=stepX
+local hxB=stepX+W*0.18
+local hy=W*0.9
+local hz=2*stepZ+P*0.5
+local slantDx=hxB-hxT
+local slantPhi=math.atan2(slantDx,2*hy)
+BODY_W=hz*2
+local spawnPos=hrp and hrp.Position or base
+local ray=Workspace:Raycast(spawnPos+Vector3.new(0,3,0),Vector3.new(0,-100,0),rpSpider)
+groundUnder=ray and ray.Position.Y or (spawnPos.Y-10)
+bodyPos=Vector3.new(spawnPos.X,0,spawnPos.Z)
+local lv=hrp and hrp.CFrame.LookVector or Vector3.new(0,0,1)
+yaw=math.atan2(lv.X,lv.Z)
+body=newRoot(spider)
+legs={}
+local hipY=-hy*0.55
+local gSum=0
+for _,c in ipairs({{-1,1},{1,1},{-1,-1},{1,-1}}) do
+local sx,sz=c[1],c[2]
+local fx,fz=sx*(hxB+Ls*0.6),sz*hz*0.85
+local off=CFrame.Angles(0,yaw,0)*Vector3.new(fx,0,fz)
+local px,pz=bodyPos.X+off.X,bodyPos.Z+off.Z
+local g=rayGround(px,pz,groundUnder+40) or groundUnder
+gSum+=g
+local foot=Vector3.new(px,g,pz)
+table.insert(legs,{hipLocal=Vector3.new(sx*hxB*0.85,hipY,sz*hz*0.72),sx=sx,sz=sz,fx=fx,fz=fz,poleZ=sz,phase=(sx*sz>0) and math.pi or 0,planted=foot,footTarget=foot,ideal=foot,swingFrom=nil,wasSwing=false,len=totalLen})
+end
+bodyYcur=gSum/#legs+DROP-hipY
+amp,gaitT=0,0
+pitchCur,rollCur=0,0
+lastStepStatus=""
+stats.spawns+=1
+repBinds={}
+eyeGlows={}
+wk={drop=DROP,lift=DROP-hipY,hx=hxB,hy=hy,hz=hz,rideY=hy+2.7,rideZ=-hz*0.25,swing=TWO_PI*0.42}
+local hull={}
+for j=1,5 do for i=1,2 do hull[#hull+1]=CFrame.new((i-1.5)*stepX,-hy,(j-3)*stepZ) end end
+for j=1,5 do for i=1,2 do hull[#hull+1]=CFrame.new((i-1.5)*stepX,hy,(j-3)*stepZ) end end
+for _,s in ipairs({-1,1}) do
+local beta=-s*(math.pi/2-slantPhi)
+for j=1,5 do for k=1,2 do
+local t=(k-0.5)/2
+local x=s*(hxT+t*slantDx)
+local y=hy-t*2*hy
+hull[#hull+1]=CFrame.new(x,y,(j-3)*stepZ)*CFrame.Angles(0,0,beta)
+end end
+end
+local pitch90=CFrame.Angles(math.rad(90),0,0)
+for _,s in ipairs({-1,1}) do for i=1,2 do
+hull[#hull+1]=CFrame.new((i-1.5)*stepX,0,s*hz)*pitch90
+end end
+local hullUsed=math.min(#dpal,#hull)
+for i=1,hullUsed do
+local off=hull[i]
+bindToy(dpal[i],droots[i],function() return body.CFrame*off end,false)
+end
+local function jointPoints(leg)
+local bcf=body.CFrame
+local hip=bcf*leg.hipLocal
+local d=leg.footTarget-hip
+local A,B=thigh,shin
+local dist=math.clamp(d.Magnitude,math.abs(B-A)+0.1,A+B-0.1)
+local dir=d.Unit
+local pole=bcf:VectorToWorldSpace(Vector3.new(0,0.35,leg.poleZ))
+local perp=pole-dir*pole:Dot(dir)
+perp=perp.Magnitude>0.01 and perp.Unit or Vector3.new(0,1,0)
+local cosA=math.clamp((A*A+dist*dist-B*B)/(2*A*dist),-1,1)
+local knee=hip+dir*(A*cosA)+perp*(A*math.sqrt(1-cosA*cosA))
+local foot=knee+(hip+dir*dist-knee).Unit*B
+return hip,knee,foot
+end
+local cR=0
+if cageM[1] then
+local _,_,dc=localBox(cageM[1],cageR[1])
+cR=dc[3]*0.5
+end
+for i,leg in ipairs(legs) do
+for j=1,per do
+bindToy(legM[i][j],legR[i][j],function()
+local hip,knee,foot=jointPoints(leg)
+if j<=nThigh then
+return axisCF(hip:Lerp(knee,(j-0.5)/nThigh),knee-hip)
+end
+return axisCF(knee:Lerp(foot,(j-nThigh-0.5)/nShin),foot-knee)
+end,false)
+end
+if footM[i] then
+bindToy(footM[i],footR[i],function()
+return CFrame.new(leg.footTarget+Vector3.new(0,T2*0.5,0))*CFrame.Angles(0,yaw,0)
+end,true)
+end
+if cageM[i] then
+local off=CFrame.new(leg.sx*(hxB+cR*0.55),hipY+cR*0.15,leg.sz*hz*0.72)
+bindToy(cageM[i],cageR[i],function() return body.CFrame*off end,true)
+end
+end
+local neckStart=Vector3.new(0,hy*0.1,hz*0.98)
+local np=math.rad(NECK_PITCH)
+local neckDir=Vector3.new(0,-math.sin(np),math.cos(np))
+for j=1,#neckM do
+local cf=axisCF(neckStart+neckDir*((j-0.5)*Ls),neckDir)
+bindToy(neckM[j],neckR[j],function() return body.CFrame*cf end,false)
+end
+local HL=1.5*P
+local HW=W
+local HH=W*0.85
+local headCenter=neckStart+neckDir*(#neckM*Ls+HL*0.40)
+if #neckM==0 then headCenter=neckStart+Vector3.new(0,-W*0.2,HL*0.6) end
+local headCF=CFrame.new(headCenter)*CFrame.Angles(math.rad(-10),0,0)
+if #headM>0 then
+local sideR=CFrame.Angles(0,0,math.rad(90))
+local function wall(z) return CFrame.fromMatrix(Vector3.new(0,0,z),Vector3.new(0,1,0),Vector3.new(0,0,1)) end
+local faces={
+wall(HL/2),
+CFrame.new(0,HH/2,HL/4),CFrame.new(0,HH/2,-HL/4),
+CFrame.new(-HW/2,0,HL/4)*sideR,CFrame.new(-HW/2,0,-HL/4)*sideR,
+CFrame.new(HW/2,0,HL/4)*sideR,CFrame.new(HW/2,0,-HL/4)*sideR,
+CFrame.new(0,-HH/2,HL/4),CFrame.new(0,-HH/2,-HL/4),
+wall(-HL/2),
+}
+for i=1,#headM do
+local off=headCF*faces[i]
+bindToy(headM[i],headR[i],function() return body.CFrame*off end,false)
+end
+end
+for i,s in ipairs({-1,1}) do
+if gunM[i] then
+local gz=HL/2-Ls*(GUN_HIDE-0.5)
+local off=headCF*CFrame.new(s*HW*0.42,-HH*0.18,gz)
+bindToy(gunM[i],gunR[i],function() return body.CFrame*off end,false)
+end
+end
+if lampM then
+local off=headCF*CFrame.new(0,-HH*0.15,HL/2+1.0)
+bindToy(lampM,lampR,function() return body.CFrame*off end,false)
+end
+for _,s in ipairs({-1,1}) do
+local cf=headCF*CFrame.new(s*HW*0.28,HH*0.18,HL/2+0.5)
+local p=Instance.new("Part",spider) p.Name="RocerGlow" p.Shape=Enum.PartType.Ball p.Size=Vector3.new(1.3,1.3,1.3)
+p.Material=Enum.Material.Neon p.Color=Color3.fromRGB(255,120,90) p.CanCollide=false p.Anchored=true p.Massless=true p.CanQuery=false p.CanTouch=false
+local pl=Instance.new("PointLight",p) pl.Color=p.Color pl.Range=24 pl.Brightness=2.5
+table.insert(eyeGlows,{part=p,cf=cf})
+end
+repActive=true
+local msg="✅ Шагоход v3: паллет "..(hullUsed+#headM+#footM)..", лестниц "..got..", клеток "..#cageM
+setStatus(msg)
+Notify("Rocer Hub",msg,6)
+end
+local function updateWalker(dt,mv)
+local mvMag=math.min(1,mv.Magnitude)
+amp=amp+(mvMag-amp)*math.min(1,dt*5)
+if mvMag>0.05 then
+local targetYaw=math.atan2(mv.X,mv.Z)
+local d=(targetYaw-yaw+math.pi)%TWO_PI-math.pi
+yaw=yaw+d*math.min(1,dt*3.5)
+gaitT=gaitT+dt*(1.5+2.2*mvMag)
+bodyPos=bodyPos+mv.Unit*WALK_SPEED*dt*mvMag
+end
+local rot=CFrame.Angles(0,yaw,0)
+for _,leg in ipairs(legs) do
+local off=rot*Vector3.new(leg.fx,0,leg.fz)
+local px,pz=bodyPos.X+off.X,bodyPos.Z+off.Z
+local g=rayGround(px,pz,bodyYcur+40) or (bodyYcur-wk.drop)
+leg.ideal=Vector3.new(px,g,pz)
+local c=(gaitT+leg.phase)%TWO_PI
+local swinging=amp>0.05 and c<wk.swing
+if leg.wasSwing and not swinging then leg.planted=leg.ideal end
+if swinging and not leg.wasSwing then leg.swingFrom=leg.planted end
+leg.wasSwing=swinging
+if swinging then
+local t=math.clamp(c/wk.swing,0,1)
+local from=leg.swingFrom or leg.planted
+local p=from:Lerp(leg.ideal,t)
+local lift=(3.0+math.max(0,leg.ideal.Y-from.Y)*0.8)*math.sin(t*math.pi)
+leg.footTarget=p+Vector3.new(0,lift,0)
+else
+leg.footTarget=leg.planted
+end
+end
+local gSum,fS,fN,bS,bN,lS,lN,rS,rN=0,0,0,0,0,0,0,0,0
+local maxDev=0
+for _,leg in ipairs(legs) do
+local g=leg.planted.Y gSum+=g
+if leg.fz>0 then fS,fN=fS+g,fN+1 else bS,bN=bS+g,bN+1 end
+if leg.fx>0 then rS,rN=rS+g,rN+1 else lS,lN=lS+g,lN+1 end
+maxDev=math.max(maxDev,math.abs(g-(bodyYcur-wk.drop)))
+end
+local gAvg=gSum/#legs
+bodyYcur=bodyYcur+((gAvg+wk.lift)-bodyYcur)*math.min(1,dt*3)
+local pitchT,rollT=0,0
+if fN>0 and bN>0 then pitchT=math.clamp(-math.atan(((fS/fN)-(bS/bN))/(2*wk.hz)),-0.22,0.22) end
+if rN>0 and lN>0 then rollT=math.clamp(math.atan(((rS/rN)-(lS/lN))/(2*wk.hx)),-0.22,0.22) end
+pitchCur=pitchCur+(pitchT-pitchCur)*math.min(1,dt*3)
+rollCur=rollCur+(rollT-rollCur)*math.min(1,dt*3)
+local bob=amp*math.sin(gaitT*2)*0.18
+local bodyCF=CFrame.new(bodyPos.X,bodyYcur+bob,bodyPos.Z)*CFrame.Angles(0,yaw,0)*CFrame.Angles(pitchCur,0,rollCur)
+body.CFrame=bodyCF
+for _,g in ipairs(eyeGlows) do
+if g.part.Parent then g.part.CFrame=bodyCF*g.cf end
+end
+local stepKey
+if maxDev>2.2 and mvMag>0.05 then stepKey="step" elseif mvMag>0.05 then stepKey="walk" else stepKey="idle" end
+if stepKey~=lastStepStatus then
+lastStepStatus=stepKey
+if stepKey=="step" then setStatus("🦾 Перешагиваю") elseif stepKey=="walk" then setStatus("🦾 Иду") else setStatus("✅ Стою") end
+end
+local hrp=getPlayerHRP()
+if hrp and riding then
+local ridePos=(bodyCF*CFrame.new(0,wk.rideY,wk.rideZ)).Position
+hrp.CFrame=CFrame.new(ridePos)*CFrame.Angles(0,yaw,0)
+end
+repSync(dt)
+end
+local function spawnSpider()
+if spider then spider:Destroy() end
+destroyRepToys()
+clearPool()
+riding,carried,liftPhase,phaseT=false,false,0,0
+sdPhase,sdT,pendingDelete=0,0,false
+spider,body,legs=nil,nil,{}
+eyeGlows={}
+startPrefetch(modelKind)
+if modelKind=="shahed" then spawnShahed() flushPool() return end
+if modelKind=="tripod" then spawnTripod() flushPool() return end
+if modelKind=="walker" then spawnWalker() flushPool() return end
+if not repOK then
+setStatus("❌ Нет remote'ов игры")
+if spiderTog then spiderTog.Set(false) end
+flushPool()
+return
+end
+setStatus("🕷️ Строю Паука в доме...")
+local palletName=pickToy("pallet",{"PalletLightBrown","Pallet"})
+local ladderName=pickToy("ladder",{"LadderLightwood","LadderLightWood","Ladder"})
+if not palletName then flushPool() return fail("паллета не найдена") end
+if not ladderName then flushPool() return fail("лестница не найдена") end
 spider=Instance.new("Model",Workspace) spider.Name="LadderSpider"
 rpSpider=RaycastParams.new() rpSpider.FilterType=Enum.RaycastFilterType.Exclude
 refreshSpiderFilter()
@@ -1266,26 +1979,26 @@ local function alive() return spider==mySpider end
 local hrp=getPlayerHRP()
 local base=(hrp and hrp.Position or Vector3.new(0,10,0))+Vector3.new(0,3,0)
 local pallet,palletRoot=acquireAny(palletName,PALLET_NAMES,base+Vector3.new(0,2,8),mySpider)
-if not alive() then return end
-if not pallet then return fail("паллета не заспавнилась и не найдена на карте") end
+if not alive() then flushPool() return end
+if not pallet then flushPool() return fail("паллета не заспавнилась в доме") end
 local ladders,roots={},{}
 for i=1,8 do
-if not alive() then return end
+if not alive() then flushPool() return end
 local a=math.rad(i*45)
-local pos=base+Vector3.new(math.sin(a)*10,2,math.cos(a)*10)
+local pos=base+Vector3.new(math.sin(a)*9,2,math.cos(a)*9)
 local m,r=acquireAny(ladderName,LADDER_NAMES,pos,mySpider)
 if not m then break end
 ladders[#ladders+1],roots[#roots+1]=m,r
 setStatus("🕷️ Лестницы: "..#ladders.."/8...")
 end
-if not alive() then return end
-if #ladders<8 then return fail("нужно 8 лестниц (спавн или карта)") end
+if not alive() then flushPool() return end
+if #ladders<8 then flushPool() return fail("нужно 8 лестниц") end
 local _,lSize=partsBBox(collectParts(ladders[1]))
 local L=math.max(lSize.X,lSize.Y,lSize.Z)
 local _,pSize=partsBBox(collectParts(pallet))
 local P=math.max(pSize.X,pSize.Y,pSize.Z)
 local TH=math.min(pSize.X,pSize.Y,pSize.Z)
-if L<2 or P<2 then return fail("не удалось измерить игрушки") end
+if L<2 or P<2 then flushPool() return fail("не удалось измерить игрушки") end
 UPPER_LEN,FOOT_LEN=L,L
 BODY_W=P
 HIP_R=math.max(2,P*0.45)
@@ -1312,14 +2025,15 @@ pitchCur,rollCur=0,0
 lastStepStatus=""
 stats.spawns+=1
 repBinds={}
-if not bindToy(pallet,palletRoot,function() return body.CFrame end,true) then return fail("не удалось привязать паллету") end
+if not bindToy(pallet,palletRoot,function() return body.CFrame end,true) then flushPool() return fail("не удалось привязать паллету") end
 for i,leg in ipairs(legs) do
 bindToy(ladders[2*i-1],roots[2*i-1],function() return leg.root.CFrame*CFrame.new(0,0,UPPER_LEN/2) end,false)
 bindToy(ladders[2*i],roots[2*i],function() return leg.foot.CFrame*CFrame.new(0,0,FOOT_LEN/2) end,false)
 end
+flushPool()
 repActive=true
 setStatus("✅ Паук ВИДЕН ВСЕМ! 1 паллета + 8 лестниц")
-Notify("Rocer Hub","✅ Паук заспавнен и виден всем",4)
+Notify("Rocer Hub","✅ Паук заспавнен в доме",4)
 end
 function getMoveWorld()
 local char=player.Character
@@ -1353,6 +2067,7 @@ function updateFrame(dt,mv)
 if not spider or not body then return end
 if modelKind=="shahed" then updateShahed(dt,mv) return end
 if modelKind=="tripod" then updateTripod(dt,mv) return end
+if modelKind=="walker" then updateWalker(dt,mv) return end
 local mvMag=math.min(1,mv.Magnitude)
 amp=amp+(mvMag-amp)*math.min(1,dt*5)
 if mvMag>0.05 then
@@ -1505,7 +2220,7 @@ frozen=v
 end
 local function startSetdown(deleteAfter)
 if not spider then return end
-if modelKind=="shahed" or modelKind=="tripod" then
+if modelKind=="shahed" or modelKind=="tripod" or modelKind=="walker" then
 local hrp=getPlayerHRP()
 if hrp and body then
 local side=body.CFrame*CFrame.new(6,0,0)
@@ -1514,7 +2229,7 @@ hrp.CFrame=CFrame.new(side.Position.X,g+3,side.Position.Z)
 end
 riding=false
 setFrozen(false)
-if deleteAfter then deleteSpider() else setStatus(modelKind=="shahed" and "🚪 Ты слез с Шахеда" or "🚪 Ты слез с Трипода") end
+if deleteAfter then deleteSpider() else setStatus(modelKind=="shahed" and "🚪 Ты слез с Шахеда" or modelKind=="tripod" and "🚪 Ты слез с Трипода" or "🚪 Ты слез с Шагохода") end
 return
 end
 local hrp=getPlayerHRP()
@@ -1534,7 +2249,7 @@ if spider then spider:Destroy() end
 spider,body,legs=nil,nil,{}
 followMode,fetchMode=false,false
 if followTog then followTog.Set(false) end
-local kindName=modelKind=="shahed" and "Шахед" or modelKind=="tripod" and "Трипод" or "Паук"
+local kindName=modelKind=="shahed" and "Шахед" or modelKind=="tripod" and "Трипод" or modelKind=="walker" and "Шагоход" or "Паук"
 setStatus("🗑️ "..kindName.." удалён, ты на земле")
 Notify("Rocer Hub","🗑️ "..kindName.." удалён",3)
 end
@@ -1554,6 +2269,18 @@ hrp.CFrame=CFrame.new(ridePos)*CFrame.Angles(0,yaw,0)
 end
 setStatus("✅ Ты на Шахеде! WASD/джойстик — полёт")
 Notify("Rocer Hub","✈️ Взлёт! Управление: WASD / джойстик",3)
+return
+end
+if modelKind=="walker" then
+riding=true stats.lifts+=1
+setFrozen(true)
+local hrp=getPlayerHRP()
+if hrp and body then
+local ridePos=(body.CFrame*CFrame.new(0,wk.rideY,wk.rideZ)).Position
+hrp.CFrame=CFrame.new(ridePos)*CFrame.Angles(0,yaw,0)
+end
+setStatus("✅ Ты на крыше Шагохода! WASD/джойстик — ходьба")
+Notify("Rocer Hub","🦾 Посадка на Шагоход! Управление: WASD / джойстик",3)
 return
 end
 if modelKind=="tripod" then
@@ -1594,7 +2321,7 @@ fail("ошибка: "..tostring(err))
 end
 end
 end
--- ═══════════ ANTI-GRAB v3 (мгновенный перехват GrabParts) ═══════════
+-- ═══════════ ANTI-GRAB v3 ═══════════
 local antiGrab=false
 local noTarget=false
 local grabConn=nil
@@ -1958,7 +2685,7 @@ char:WaitForChild("Humanoid")
 if rpSpider and spider then
 rpSpider.FilterDescendantsInstances={spider,char}
 fetchMode=true
-setStatus(modelKind=="shahed" and "🔄 Респавн! Шахед летит за тобой..." or modelKind=="tripod" and "🔄 Респавн! Трипод идёт за тобой..." or "🔄 Респавн! Паук идёт за тобой...")
+setStatus(modelKind=="shahed" and "🔄 Респавн! Шахед летит за тобой..." or modelKind=="tripod" and "🔄 Респавн! Трипод идёт за тобой..." or modelKind=="walker" and "🔄 Респавн! Шагоход идёт за тобой..." or "🔄 Респавн! Паук идёт за тобой...")
 end
 end)
 -- ═══════════ GUI: HOME ═══════════
@@ -1967,10 +2694,10 @@ local welcomeSec=Hub.NewSection(homeTab,"Welcome Back","♛")
 Hub.NewImage(welcomeSec,150,"rbxthumb://type=AvatarHeadShot&id="..player.UserId.."&w=420&h=420")
 local hour=tonumber(os.date("*t").hour) or 12
 local greet=(hour<6 and "Good night") or (hour<12 and "Good morning") or (hour<18 and "Good afternoon") or "Good evening"
-Hub.NewLabel(welcomeSec,"Rocer Hub v2.7")
+Hub.NewLabel(welcomeSec,"Rocer Hub v3.9")
 local greetLbl=Hub.NewLabel(welcomeSec,greet..", "..player.DisplayName..".")
 greetLbl.TextColor3=T.text
-Hub.NewLabel(welcomeSec,"Made by Rocer • FTAP edition")
+Hub.NewLabel(welcomeSec,"Made by Rocer • FTAP • Fast Spawn")
 local quickRow=Instance.new("Frame",welcomeSec.content) quickRow.Size=UDim2.new(1,0,0,32) quickRow.BackgroundTransparency=1
 local function quickBtn(x,w,text,tab)
 local b=Instance.new("TextButton",quickRow) b.Position=UDim2.new(x,0,0,0) b.Size=UDim2.new(w,-4,1,0) b.BackgroundColor3=T.el b.BorderSizePixel=0 b.Text=text b.TextColor3=T.text b.TextSize=12 b.Font=Enum.Font.GothamMedium corner(b,6) stroke(b,T.border)
@@ -2009,7 +2736,7 @@ selectSub("Session")
 local execName="Unknown"
 pcall(function() if identifyexecutor then execName=identifyexecutor() end end)
 statVals.License.Product.Text="Rocer Hub"
-statVals.License.Build.Text="v2.7"
+statVals.License.Build.Text="v3.9"
 statVals.License.Access.Text="Free / keyless"
 statVals.License.Executor.Text=execName
 statVals.License.Place.Text="FTAP"
@@ -2037,21 +2764,27 @@ local hum=player.Character and player.Character:FindFirstChildOfClass("Humanoid"
 if hum and not frozen then hum.WalkSpeed=v end
 end)
 Hub.NewLabel(pCtrlSec,"F11 = Anti-Grab вкл/выкл")
-Hub.NewLabel(pCtrlSec,"Паук/Шахед/Трипод, Cleaner и Aura во вкладке Fun")
+Hub.NewLabel(pCtrlSec,"Модели, Cleaner и Aura во вкладке Fun")
 -- ═══════════ GUI: FUN ═══════════
 local funTab=Hub.NewTab("Fun","★")
-local spiderSec=Hub.NewSection(funTab,"Spider / Shahed / Tripod","S",1)
+local spiderSec=Hub.NewSection(funTab,"Spider / Shahed / Tripod / Walker","S",1)
 local liftBtn
-Hub.NewDropdown(spiderSec,"Model",{"Паук (Spider)","Шахед (Shahed)","Трипод (WoW Tripod)"},1,function(i)
-modelKind=(i==2) and "shahed" or (i==3) and "tripod" or "spider"
-if liftBtn then liftBtn.Text=(modelKind=="spider") and "Lift Me (Leg)" or "Take Me (Ride)" end
-setStatus(i==2 and "✈️ Модель: Шахед" or (i==3 and "🦿 Модель: Трипод (War of the Worlds)" or "🕷️ Модель: Паук"))
-if spider then deleteSpider() safeSpawn() end
+local function houseThenSpawn()
+task.spawn(function()
+local ok=claimHouseFlow()
+if ok then safeSpawn() else if spiderTog then spiderTog.Set(false) end end
 end)
-spiderTog=Hub.NewToggle(spiderSec,"Spider / Shahed / Tripod Enabled",false,function(on)
+end
+Hub.NewDropdown(spiderSec,"Model",{"Паук (Spider)","Шахед (Shahed)","Трипод (WoW Tripod)","Шагоход (AT-AT)"},1,function(i)
+modelKind=(i==2) and "shahed" or (i==3) and "tripod" or (i==4) and "walker" or "spider"
+if liftBtn then liftBtn.Text=(modelKind=="spider") and "Lift Me (Leg)" or "Take Me (Ride)" end
+setStatus(i==2 and "✈️ Модель: Шахед" or i==3 and "🦿 Модель: Трипод" or i==4 and "🦾 Модель: Шагоход" or "🕷️ Модель: Паук")
+if spider then deleteSpider() houseThenSpawn() end
+end)
+spiderTog=Hub.NewToggle(spiderSec,"Build Model (дом + спавн)",false,function(on)
 stats.toggles+=1
-if on then safeSpawn() else requestDelete() end
-Notify("Rocer Hub",on and (modelKind=="shahed" and "✈️ Шахед ВКЛ (строится)" or modelKind=="tripod" and "🦿 Трипод ВКЛ (строится)" or "🕷️ Паук ВКЛ (строится)") or "🚫 Модель ВЫКЛ",3)
+if on then houseThenSpawn() else requestDelete() end
+Notify("Rocer Hub",on and "🏠 Телепорт к дому. Подойди и нажми '+'..." or "🚫 Модель ВЫКЛ",3)
 end)
 followTog=Hub.NewToggle(spiderSec,"Follow Mode",false,function(on)
 followMode=on if on then fetchMode=false end
@@ -2059,16 +2792,21 @@ setStatus(on and "🎯 Следование ВКЛ" or "🎯 Следовани�
 end)
 liftBtn=Hub.NewButton(spiderSec,"Lift Me (Leg)",liftMe)
 Hub.NewButton(spiderSec,"Dismount",dismount)
-Hub.NewButton(spiderSec,"AUTO (Spawn+Lift)",function()
-if not spider then spiderTog.Set(true) safeSpawn() end
+Hub.NewButton(spiderSec,"AUTO (House+Spawn+Lift)",function()
+if not spider then spiderTog.Set(true) houseThenSpawn() end
 if modelKind=="spider" then fetchMode=true setStatus("🔄 Авто: паук идёт поднимать!") else liftMe() end
 end)
-Hub.NewSlider(spiderSec,"Walk Speed (Spider/Tripod)",4,40,16,function(v) WALK_SPEED=v end)
+Hub.NewButton(spiderSec,"Build Here (manual, в своём доме)",function()
+task.spawn(safeSpawn)
+end)
+Hub.NewSlider(spiderSec,"Claim wait (sec)",15,180,60,function(v) if setClaimWait then setClaimWait(v) end end)
+Hub.NewSlider(spiderSec,"Walk Speed (Spider/Tripod/Walker)",4,40,16,function(v) WALK_SPEED=v end)
 Hub.NewSlider(spiderSec,"Fly Speed (Shahed)",8,120,30,function(v) FLY_SPEED=v end)
 Hub.NewSlider(spiderSec,"Fly Height (Shahed)",4,80,14,function(v) flightHeight=v end)
-Hub.NewLabel(spiderSec,"Шахед: паллета + лестницы • дельта-крылья, кили, винт")
-Hub.NewLabel(spiderSec,"Трипод v12: кубик спереди, купол с крыльями, ноги без пробелов")
-Hub.NewLabel(spiderSec,"♻️ v2.7: лимит → спавн ВЫКЛЮЧАЕТСЯ, недостающее берётся с карты")
+Hub.NewLabel(spiderSec,"⚡ v3.9: пул 6 параллельных спавнов — вещи летят в разы быстрее")
+Hub.NewLabel(spiderSec,"⚡ Убрано ожидание CanSpawnToy и ошибка 'спавн не прошёл'")
+Hub.NewLabel(spiderSec,"🏠 Телепорт к дому, камера НЕ трогается, сам жмёшь '+'")
+Hub.NewLabel(spiderSec,"👁 Ownership на каждую деталь → все видят и стоят")
 Hub.NewLabel(spiderSec,"F5 спавн • F7 follow • F8 взять • F9 слезть • F10 удалить")
 local effSec=Hub.NewSection(funTab,"Effects","✦",2)
 local function playerOptions()
@@ -2461,16 +3199,16 @@ local pos=(hrp.CFrame*CFrame.new(0,camHeight,camDist)).Position
 camera.CFrame=CFrame.new(pos,hrp.Position+Vector3.new(0,2,0))
 end)
 end
--- ═══════════ GUI: INFO (последняя → снизу) ═══════════
+-- ═══════════ GUI: INFO ═══════════
 local infoTab=Hub.NewTab("Info","i")
 local aboutSec=Hub.NewSection(infoTab,"About","-")
-Hub.NewLabel(aboutSec,"Rocer Hub v2.7 | Home / Player / Fun / Visual / Info")
-Hub.NewLabel(aboutSec,"Anti-Grab v3: мгновенный перехват GrabParts + Struggle")
-Hub.NewLabel(aboutSec,"Effects: преследование + гоминг-ракеты")
-Hub.NewLabel(aboutSec,"Паук 4×2 + Шахед + ТРИПОД v12 + Cleaner + Aura")
-Hub.NewLabel(aboutSec,"♻️ v2.7: при лимите спавн ВЫКЛЮЧАЕТСЯ навсегда, вещи берутся с карты")
-Hub.NewLabel(aboutSec,"♻️ Поиск: папки игроков → глубокий скан всего Workspace + ретраи владельца")
-Hub.NewLabel(aboutSec,"Шахед/Трипод: Take Me (Ride) → WASD / джойстик")
+Hub.NewLabel(aboutSec,"Rocer Hub v3.9 | Fast Spawn")
+Hub.NewLabel(aboutSec,"⚡ v3.9: пул 6 параллельных спавнов, без ожидания CanSpawnToy")
+Hub.NewLabel(aboutSec,"⚡ Модель помечается сразу, root ждётся → нет ложных 'не прошёл'")
+Hub.NewLabel(aboutSec,"🏠 Телепорт к дому, камера НЕ трогается, сам жмёшь '+'")
+Hub.NewLabel(aboutSec,"👁 Ownership+движение на каждую деталь, CanCollide=true")
+Hub.NewLabel(aboutSec,"Паук 4×2 + Шахед + ТРИПОД v12 + ШАГОХОД v3 + Cleaner + Aura")
+Hub.NewLabel(aboutSec,"Шахед/Трипод/Шагоход: Take Me (Ride) → WASD / джойстик")
 quickBtn(0,1/3,"Fun",funTab)
 quickBtn(1/3,1/3,"Player",playerTab)
 quickBtn(2/3,1/3,"Effects",funTab)
@@ -2496,7 +3234,7 @@ local mm,ss=math.floor(t/60),t%60
 statVals.Session.Time.Text=string.format("%02d:%02d",mm,ss)
 statVals.Session.FPS.Text=tostring(math.floor(fpsSmooth))
 statVals.Session.Players.Text=tostring(#Players:GetPlayers())
-statVals.Session.Spider.Text=spider and ((modelKind=="shahed" and "shahed" or modelKind=="tripod" and "tripod" or "spider")..(riding and "/ride" or "")) or "off"
+statVals.Session.Spider.Text=spider and ((modelKind=="shahed" and "shahed" or modelKind=="tripod" and "tripod" or modelKind=="walker" and "walker" or "spider")..(riding and "/ride" or "")) or "off"
 statVals.Session["Anti-Grab"].Text=antiGrab and "ON" or "off"
 statVals.Session["Rockets live"].Text=tostring(#rockets)
 statVals.Usage.Spawns.Text=tostring(stats.spawns)
@@ -2579,7 +3317,7 @@ if proc then return end
 local k=inp.KeyCode
 if k==Enum.KeyCode.F5 then
 if spider then requestDelete() spiderTog.Set(false)
-else spiderTog.Set(true) safeSpawn() end
+else spiderTog.Set(true) houseThenSpawn() end
 elseif k==Enum.KeyCode.F6 then spawnItems()
 elseif k==Enum.KeyCode.F7 then
 followMode=not followMode followTog.Set(followMode)
@@ -2594,5 +3332,5 @@ elseif k==Enum.KeyCode.F11 then
 antiTog.Set(not antiTog.Get()) setAntiGrab(antiTog.Get())
 end
 end)
-Notify("Rocer Hub","✅ Скрипт загружен! Трипод v12: кубик спереди, купол с крыльями. Паук + Шахед + Трипод.",5)
-print("🔵 Rocer Hub v2.7 loaded | Tripod v12 + Spider + Shahed + Anti-Grab v3 + Cleaner + Aura")
+Notify("Rocer Hub","✅ v3.9! Быстрый пул спавнов (6 параллельно), убрана ошибка 'спавн не прошёл'.",5)
+print("🔵 Rocer Hub v3.9 loaded | Fast parallel spawn pool + no false spawn-fail + simple house")
